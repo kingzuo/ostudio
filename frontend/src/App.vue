@@ -7,8 +7,8 @@ import type { Connection, NodeMouseEvent } from '@vue-flow/core'
 type AdminUser = { username: string; role: string; enabled: boolean }
 type AuditEvent = { id: string; ontologyId: string; actor: string; eventType: string; details: string; occurredAt: string }
 type OntologyDefinition = { id: string; name: string; namespace: string; description?: string }
-type OntologyClass = { id: string; uri: string; label: string; comment: string; superClassUri: string | null }
-type OntologyProperty = { id: string; uri: string; label: string; comment: string; kind: 'DATATYPE' | 'OBJECT'; domainUri: string; rangeUri: string; characteristics: string[]; inverseOfUri: string | null }
+type OntologyClass = { id: string; uri: string; label: string; comment: string; superClassUri: string | null; definition: string; synonyms: string[]; scope: string; examples: string[] }
+type OntologyProperty = { id: string; uri: string; label: string; comment: string; kind: 'DATATYPE' | 'OBJECT'; domainUri: string; rangeUri: string; characteristics: string[]; inverseOfUri: string | null; definition: string; synonyms: string[]; scope: string; examples: string[] }
 type OntologyModel = { classes: OntologyClass[]; properties: OntologyProperty[] }
 type OntologyWorkflowStatus = { ontologyId: string; status: 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'REJECTED'; reviewComment: string | null; submittedAt: string | null; reviewedAt: string | null }
 type OntologyVersionSummary = { id: string; ontologyId: string; versionNumber: number; label: string; createdAt: string }
@@ -209,13 +209,18 @@ async function saveModel(): Promise<boolean> {
   } catch (e) { setError(e instanceof Error ? e.message : 'saveModelFailed'); return false }
   finally { busy.value = false }
 }
+function parseList(value: string | number): string[] { return String(value).split(',').map(item => item.trim()).filter(Boolean) }
+function updateSelectedClassSynonyms(value: string | number) { if (selectedClass.value) selectedClass.value.synonyms = parseList(value) }
+function updateSelectedClassExamples(value: string | number) { if (selectedClass.value) selectedClass.value.examples = parseList(value) }
+function updateSelectedPropertySynonyms(value: string | number) { if (selectedProperty.value) selectedProperty.value.synonyms = parseList(value) }
+function updateSelectedPropertyExamples(value: string | number) { if (selectedProperty.value) selectedProperty.value.examples = parseList(value) }
 function openClassDialog() { draftClass.value = { label: '', comment: '', localName: '' }; dialog.value = 'class' }
 function addClass() {
   const local = draftClass.value.localName.trim() || draftClass.value.label.trim().replace(/\s+/g, '')
   if (!draftClass.value.label.trim() || !local) return
   const uri = makeUri(local)
   if (model.value.classes.some(c => c.uri === uri)) { setError(t('classUriExists')); return }
-  model.value.classes.push({ id: newId(), uri, label: draftClass.value.label.trim(), comment: draftClass.value.comment, superClassUri: null })
+  model.value.classes.push({ id: newId(), uri, label: draftClass.value.label.trim(), comment: draftClass.value.comment, superClassUri: null, definition: '', synonyms: [], scope: '', examples: [] })
   selected.value = { type: 'class', id: model.value.classes.at(-1)!.id }
   dialog.value = null
   void saveModel()
@@ -231,7 +236,7 @@ function addProperty() {
   if (draftProperty.value.kind === 'OBJECT' && draftProperty.value.domainUri === draftProperty.value.rangeUri) { setError(t('differentDomainRange')); return }
   const uri = makeUri(local)
   if (model.value.properties.some(p => p.uri === uri)) { setError(t('propertyUriExists')); return }
-  const item: OntologyProperty = { id: newId(), uri, label: draftProperty.value.label.trim(), comment: draftProperty.value.comment, kind: draftProperty.value.kind, domainUri: draftProperty.value.domainUri, rangeUri: draftProperty.value.rangeUri, characteristics: [], inverseOfUri: null }
+  const item: OntologyProperty = { id: newId(), uri, label: draftProperty.value.label.trim(), comment: draftProperty.value.comment, kind: draftProperty.value.kind, domainUri: draftProperty.value.domainUri, rangeUri: draftProperty.value.rangeUri, characteristics: [], inverseOfUri: null, definition: '', synonyms: [], scope: '', examples: [] }
   model.value.properties.push(item)
   selected.value = { type: 'property', id: item.id }
   dialog.value = null
@@ -321,7 +326,11 @@ function createRelationFromConnection(connection: Connection) {
     domainUri: source.uri,
     rangeUri: target.uri,
     characteristics: [],
-    inverseOfUri: null
+    inverseOfUri: null,
+    definition: '',
+    synonyms: [],
+    scope: '',
+    examples: []
   }
   model.value.properties.push(relation)
   selected.value = { type: 'property', id: relation.id }
@@ -625,7 +634,11 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
                 <el-option v-for="c in superClassCandidates" :key="c.uri" :label="c.label" :value="c.uri" :disabled="isSubclassOf(c.uri, selectedClass.uri)" />
               </el-select>
             </el-form-item>
-            <el-form-item :label="t('comment')"><el-input v-model="selectedClass.comment" type="textarea" :rows="3" /></el-form-item>
+            <el-form-item :label="t('comment')"><el-input v-model="selectedClass.comment" type="textarea" :rows="2" /></el-form-item>
+            <el-form-item :label="t('definition')"><el-input v-model="selectedClass.definition" type="textarea" :rows="3" /></el-form-item>
+            <el-form-item :label="t('synonyms')"><el-input :model-value="selectedClass.synonyms.join(', ')" :placeholder="t('commaSeparated')" @update:model-value="updateSelectedClassSynonyms" /></el-form-item>
+            <el-form-item :label="t('scope')"><el-input v-model="selectedClass.scope" type="textarea" :rows="2" /></el-form-item>
+            <el-form-item :label="t('examples')"><el-input :model-value="selectedClass.examples.join(', ')" :placeholder="t('commaSeparated')" @update:model-value="updateSelectedClassExamples" /></el-form-item>
           </el-form>
           <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" type="primary" class="full-width" :loading="busy" @click="saveModel">{{ t('saveClass') }}</el-button>
           <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" class="full-width danger-button" @click="removeSelected">{{ t('deleteClass') }}</el-button>
@@ -637,6 +650,10 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
             <el-form-item :label="t('label')"><el-input v-model="selectedProperty.label" /></el-form-item>
             <el-form-item label="URI"><el-input v-model="selectedProperty.uri" /></el-form-item>
             <el-form-item :label="t('comment')"><el-input v-model="selectedProperty.comment" type="textarea" :rows="2" /></el-form-item>
+            <el-form-item :label="t('definition')"><el-input v-model="selectedProperty.definition" type="textarea" :rows="3" /></el-form-item>
+            <el-form-item :label="t('synonyms')"><el-input :model-value="selectedProperty.synonyms.join(', ')" :placeholder="t('commaSeparated')" @update:model-value="updateSelectedPropertySynonyms" /></el-form-item>
+            <el-form-item :label="t('scope')"><el-input v-model="selectedProperty.scope" type="textarea" :rows="2" /></el-form-item>
+            <el-form-item :label="t('examples')"><el-input :model-value="selectedProperty.examples.join(', ')" :placeholder="t('commaSeparated')" @update:model-value="updateSelectedPropertyExamples" /></el-form-item>
             <el-form-item :label="t('domainClass')"><el-select v-model="selectedProperty.domainUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select></el-form-item>
             <el-form-item :label="t('range')"><el-select v-if="selectedProperty.kind === 'OBJECT'" v-model="selectedProperty.rangeUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select><el-select v-else v-model="selectedProperty.rangeUri" class="full-width"><el-option v-for="d in ['string','integer','decimal','boolean','date','dateTime']" :key="d" :label="'xsd:' + d" :value="'http://www.w3.org/2001/XMLSchema#' + d" /></el-select></el-form-item>
             <el-form-item :label="t('characteristics')">

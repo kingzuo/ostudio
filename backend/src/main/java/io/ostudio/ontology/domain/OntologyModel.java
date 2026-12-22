@@ -10,8 +10,8 @@ import java.util.Set;
 /**
  * Immutable Unified Ontology Model (UOM).
  *
- * <p>This type deliberately contains no Apache Jena classes. It is the platform's
- * canonical editing model and is validated before it reaches a semantic adapter.</p>
+ * <p>UOM is the canonical, engine-independent representation of business semantics.
+ * Apache Jena is an adapter and must not define the capabilities of this model.</p>
  */
 public record OntologyModel(List<OntologyClass> classes, List<OntologyProperty> properties) {
     public OntologyModel {
@@ -20,6 +20,11 @@ public record OntologyModel(List<OntologyClass> classes, List<OntologyProperty> 
 
         unique(classes.stream().map(OntologyClass::uri).toList(), "class URI");
         unique(properties.stream().map(OntologyProperty::uri).toList(), "property URI");
+
+        List<String> ids = new java.util.ArrayList<>();
+        classes.forEach(item -> ids.add(item.id()));
+        properties.forEach(item -> ids.add(item.id()));
+        unique(ids, "ontology element ID");
 
         Set<String> allUris = new HashSet<>();
         classes.forEach(item -> allUris.add(item.uri()));
