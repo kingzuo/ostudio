@@ -13,6 +13,7 @@ import io.ostudio.ontology.persistence.OntologyDependencyRepository;
 import io.ostudio.ontology.persistence.OntologyWorkspaceEntity;
 import io.ostudio.ontology.persistence.OntologyWorkspaceRepository;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,7 +50,8 @@ public class OntologyService {
  public void delete(UUID id){
   var workspace=find(id);
   if(dependencies.existsByTargetOntologyId(id))throw new IllegalStateException("This ontology is referenced by another ontology and cannot be deleted");
-  audit.record(id,"DELETE","{\"ontologyId\":\""+id+"\",\"name\":\""+workspace.getName().replace("\\","\\\\").replace("\"","\\\"")+"\"}");
+  try{audit.record(id,"DELETE",objectMapper.writeValueAsString(Map.of("ontologyId",id.toString(),"name",workspace.getName())));}
+  catch(JsonProcessingException ex){throw new IllegalStateException("Could not serialize ontology deletion audit event",ex);}
   dependencies.deleteAllBySourceOntologyId(id);
   graphStore.removeGraph(id);
   repository.delete(workspace);
