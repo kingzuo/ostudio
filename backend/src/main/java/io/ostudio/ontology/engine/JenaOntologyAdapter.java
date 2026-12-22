@@ -2,6 +2,7 @@ package io.ostudio.ontology.engine;
 
 import io.ostudio.ontology.domain.*;
 import java.io.ByteArrayInputStream;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.apache.jena.rdf.model.*;
