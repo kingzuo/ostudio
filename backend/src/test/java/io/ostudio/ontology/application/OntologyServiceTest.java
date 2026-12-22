@@ -19,7 +19,7 @@ class OntologyServiceTest {
  private final OntologyValidationPort validator=mock(OntologyValidationPort.class);
  private final OntologyGraphStorePort graphStore=mock(OntologyGraphStorePort.class);
  private final AuditService audit=mock(AuditService.class);
- private final OntologyService service=new OntologyService(repository,new ObjectMapper(),engine,validator,graphStore,audit);
+ private final OntologyService service=new OntologyService(repository,new ObjectMapper(),engine,validator,graphStore,audit,new UomConstraintShaclAdapter());
  @Test void createsWorkspaceWithPersistedEmptyUom(){
   when(repository.saveAndFlush(any())).thenAnswer(invocation->invocation.getArgument(0));
   when(engine.exportTurtle(any(OntologyDefinition.class),any(OntologyModel.class))).thenReturn("@prefix ex: <https://example.org/> . ex:Asset a ex:Concept .");
