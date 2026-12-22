@@ -17,7 +17,7 @@ class JenaRdfsReasoningAdapterTest {
                 ex:Site a owl:Class .
                 ex:locatedAt a owl:ObjectProperty ; rdfs:domain ex:Asset ; rdfs:range ex:Site .
                 """;
-        var result = adapter.reasonRdfs(turtle, "ex:machine-001 ex:locatedAt ex:site-001 .");
+        var result = adapter.reasonRdfs(turtle, "@prefix ex: <https://example.org/asset#> . ex:machine-001 ex:locatedAt ex:site-001 .");
         assertTrue(result.assertedStatementCount() > 0);
         assertTrue(result.inferredStatementCount() > 0);
         assertTrue(result.statements().stream().anyMatch(s -> s.subject().equals("https://example.org/asset#machine-001") && s.predicate().equals("http://www.w3.org/1999/02/22-rdf-syntax-ns#type") && s.object().equals("https://example.org/asset#Asset")));
