@@ -71,7 +71,8 @@ public class OntologyVersionService {
   OntologyModel after = readModel(to.getSnapshotJson());
   return new OntologyVersionComparison(toSummary(from),toSummary(to),
       compareItems(before.classes(),after.classes(),OntologyClass::uri,OntologyVersionService::sameClass),
-      compareItems(before.properties(),after.properties(),OntologyProperty::uri,OntologyVersionService::sameProperty),\n      compareItems(before.constraints(),after.constraints(),OntologyConstraint::uri,Objects::equals));
+      compareItems(before.properties(),after.properties(),OntologyProperty::uri,OntologyVersionService::sameProperty),
+      compareItems(before.constraints(),after.constraints(),OntologyConstraint::uri,Objects::equals));
  }
  private static boolean sameClass(OntologyClass a, OntologyClass b) {
   return a.id().equals(b.id()) && a.uri().equals(b.uri()) && a.label().equals(b.label())
