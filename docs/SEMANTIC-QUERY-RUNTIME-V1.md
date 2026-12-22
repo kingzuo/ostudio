@@ -22,7 +22,7 @@ Semantic Query Runtime exposes canonical UOM as a bounded, engine-independent co
 | GET | `/api/ontologies/{id}/semantic/concepts/constraints?uri={classUri}&propertyUri={propertyUri}` | Constraint lookup |
 | POST | `/api/ontologies/{id}/semantic/context` | Build Agent context |
 
-URIs are query parameters rather than path segments so arbitrary absolute URI paths can be passed without path-encoding ambiguity.
+Optional `versionId` query parameters pin GET requests to a specific published version. Without it, the latest published version is used. URIs are query parameters rather than path segments so arbitrary absolute URI paths can be passed without path-encoding ambiguity.
 
 ## Context request
 
@@ -31,19 +31,23 @@ URIs are query parameters rather than path segments so arbitrary absolute URI pa
   "query": "What types of customers exist and how are they related to orders?",
   "conceptUris": [],
   "maxDepth": 2,
-  "maxConcepts": 20
+  "maxConcepts": 20,
+  "versionId": null
 }
 ```
 
-A request must contain a non-empty query or at least one known concept URI. Depth is capped at 3 and concept count at 50. Defaults are depth 1 and 12 concepts. Explicit URI seeds take precedence over lexical query expansion.
+A request must contain a non-empty query or at least one known concept URI. Depth is capped at 3 and concept count at 50. Defaults are depth 1 and 12 concepts. Explicit URI seeds take precedence over lexical query expansion. The version ID can pin the context to an immutable published snapshot.
 
-The response includes ontology identity, query, latest published version summary (if one exists), selected concepts, relevant properties, applicable constraints and a truncation indicator. It contains semantic definitions, not live business instance data.
+The response includes ontology identity, the exact source version summary, selected concepts, relevant properties, applicable constraints and a truncation indicator. It contains semantic definitions, not live business instance data.
+
+## Publication and consistency
+
+Semantic Runtime reads immutable published UOM snapshots only. It never silently reads a mutable draft while labeling the response with a published version. If no published version exists, the API returns HTTP 409 and asks the caller to publish an approved version first. This makes Agent context reproducible and version-addressable.
 
 ## Design boundaries
 
-- PostgreSQL-backed UOM JSON remains the source of truth for semantic query results.
+- PostgreSQL-backed immutable UOM version snapshots are the source of truth for runtime query results.
 - Runtime contracts do not expose Jena `Model`, RDF `Resource` or SPARQL result types.
 - V1 search is lexical and deterministic; vector/embedding retrieval is a future extension.
 - V1 context is a bounded semantic neighborhood, not a general-purpose reasoning engine.
 - Database/API source mapping, instance-data retrieval, business-rule execution and MCP transport are not included in this increment.
-- Published version metadata is attached to context so consumers can identify the semantic release used.

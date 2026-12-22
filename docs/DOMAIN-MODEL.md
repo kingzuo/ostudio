@@ -19,17 +19,17 @@ The Jena adapter maps definitions, synonyms, scope notes and examples to SKOS an
 
 ## Semantic Query Runtime
 
-The Runtime reads canonical UOM JSON and provides lexical concept search, concept detail, property navigation, constraint lookup and bounded semantic-context assembly. API responses use UOM domain contracts and do not expose Jena implementation types. See [SEMANTIC-QUERY-RUNTIME-V1.md](SEMANTIC-QUERY-RUNTIME-V1.md).
+The Runtime reads immutable published UOM snapshots and provides lexical concept search, concept detail, property navigation, constraint lookup and bounded semantic-context assembly. Runtime API responses use UOM domain contracts and do not expose Jena implementation types. Each response is tied to a published version; mutable drafts are not silently exposed to Agents. See [SEMANTIC-QUERY-RUNTIME-V1.md](SEMANTIC-QUERY-RUNTIME-V1.md).
 
 ## API
 
-- `GET /api/ontologies/{id}/model` retrieves the UOM.
-- `PUT /api/ontologies/{id}/model` replaces the UOM.
+- `GET /api/ontologies/{id}/model` retrieves the editable UOM draft.
+- `PUT /api/ontologies/{id}/model` replaces the editable UOM draft.
 - `GET /api/ontologies/{id}/export` serializes the current UOM as Turtle.
 - `POST /api/ontologies/{id}/import` imports the currently supported RDF/OWL subset while retaining constraints whose targets remain compatible.
 - `GET /api/ontologies/{id}/constraints/shapes` exports generated SHACL shapes.
 - `POST /api/ontologies/{id}/validate-uom` validates a data graph against managed UOM constraints.
-- `GET /api/ontologies/{id}/semantic/**` exposes Agent-facing semantic query APIs.
+- `GET /api/ontologies/{id}/semantic/**` exposes version-pinned Agent-facing semantic query APIs.
 
 Draft UOM is persisted in PostgreSQL. Published snapshots are immutable version records. TDB2 stores a derived RDF graph that can be rebuilt from PostgreSQL.
 

@@ -7,7 +7,7 @@ OStudio is an enterprise ontology engineering platform. It provides a top-down e
 - **Ontology Studio**: business-semantic modeling, visualization, versioning, review and governance.
 - **UOM domain**: canonical, engine-independent concepts, attributes, relationships, semantic metadata and first-class structural constraints.
 - **Ontology application**: use cases, validation orchestration, persistence coordination and export/import.
-- **Semantic Query Runtime**: concept discovery, concept detail, property navigation, constraint lookup and bounded semantic-context assembly.
+- **Semantic Query Runtime**: concept discovery, concept detail, property navigation, constraint lookup and bounded semantic-context assembly over immutable published UOM versions.
 - **Ontology engine port**: semantic operations required by the application.
 - **Jena adapter**: RDF/OWL serialization, parsing and reasoning; a dedicated SHACL adapter projects UOM constraints into executable validation shapes.
 - **PostgreSQL persistence**: source of truth for workspace metadata, editable UOM drafts and immutable version snapshots.
@@ -28,7 +28,7 @@ OStudio is an enterprise ontology engineering platform. It provides a top-down e
 10. Database schema relationships and ontology relationships are distinct; a foreign key is not automatically a business meaning.
 11. AI-generated ontology changes are proposals and require validation and human approval.
 12. Start as a modular monolith. Extract services only when justified.
-13. Semantic query contracts read canonical UOM and remain independent of RDF/Jena implementation details. Agent context is bounded and version-aware.
+13. Semantic query contracts read immutable published UOM snapshots and remain independent of RDF/Jena implementation details. Agent context is bounded and version-addressable.
 
 ## Delivery direction
 
