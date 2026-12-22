@@ -758,10 +758,17 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <el-card v-if="comparison" shadow="never" class="version-detail">
         <strong>{{ t('comparisonTitle') }}: v{{ comparison.fromVersion.versionNumber }} → v{{ comparison.toVersion.versionNumber }}</strong>
         <p>{{ t('classes') }}: {{ comparison.classChanges.length }} · {{ t('properties') }}: {{ comparison.propertyChanges.length }}</p>
+        <p>{{ t('constraints') }}: {{ comparison.constraintChanges.length }}</p>
         <div v-for="item in comparison.classChanges" :key="'c-' + (item.after?.uri || item.before?.uri)" class="diff-item">
           <el-tag size="small" :type="item.type === 'ADDED' ? 'success' : item.type === 'REMOVED' ? 'danger' : 'warning'">{{ t(item.type.toLowerCase()) }}</el-tag>
           <strong>{{ item.after?.label || item.before?.label }}</strong>
           <span v-if="item.type === 'MODIFIED'">{{ item.before?.label }} → {{ item.after?.label }}</span>
+          <small>{{ item.after?.uri || item.before?.uri }}</small>
+        </div>
+        <div v-for="item in comparison.constraintChanges" :key="'constraint-' + (item.after?.uri || item.before?.uri)" class="diff-item">
+          <el-tag size="small" :type="item.type === 'ADDED' ? 'success' : item.type === 'REMOVED' ? 'danger' : 'warning'">{{ t(item.type.toLowerCase()) }}</el-tag>
+          <strong>{{ item.after?.label || item.before?.label }}</strong>
+          <span v-if="item.type === 'MODIFIED'">{{ item.before?.kind }} → {{ item.after?.kind }}</span>
           <small>{{ item.after?.uri || item.before?.uri }}</small>
         </div>
         <div v-for="item in comparison.propertyChanges" :key="'p-' + (item.after?.uri || item.before?.uri)" class="diff-item">
@@ -770,7 +777,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
           <span v-if="item.type === 'MODIFIED'">{{ item.before?.label }} → {{ item.after?.label }}</span>
           <small>{{ item.after?.uri || item.before?.uri }}</small>
         </div>
-        <el-empty v-if="!comparison.classChanges.length && !comparison.propertyChanges.length" :description="t('noDifferences')" />
+        <el-empty v-if="!comparison.classChanges.length && !comparison.propertyChanges.length && !comparison.constraintChanges.length" :description="t('noDifferences')" />
       </el-card>
       <template #footer><el-button @click="versionDialog = false">{{ t('close') }}</el-button></template>
     </el-dialog>
