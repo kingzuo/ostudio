@@ -574,6 +574,13 @@ async function validateData() {
   catch (e) { setError(e instanceof Error ? e.message : t('validationFailed')) }
   finally { busy.value = false }
 }
+async function validateManagedConstraints() {
+  if (!activeOntologyId.value || !dataTurtle.value.trim()) return
+  busy.value = true; errorMessage.value = ''; validationResult.value = null
+  try { validationResult.value = await request<{ conforms: boolean; reportTurtle: string }>(`/api/ontologies/${activeOntologyId.value}/validate-uom`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dataTurtle: dataTurtle.value }) }) }
+  catch (e) { setError(e instanceof Error ? e.message : t('validationFailed')) }
+  finally { busy.value = false }
+}
 function chooseImport() { (document.getElementById('turtle-import') as HTMLInputElement | null)?.click() }
 async function importTurtle(event: Event) {
  const input=event.target as HTMLInputElement; const file=input.files?.[0]; if(!file||!activeOntologyId.value)return;
@@ -852,7 +859,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       </el-form>
       <el-alert v-if="validationResult" :title="validationResult.conforms ? t('validationPassed') : t('validationFailed')" :type="validationResult.conforms ? 'success' : 'error'" show-icon :closable="false" />
       <pre v-if="validationResult" class="validation-report">{{ validationResult.reportTurtle }}</pre>
-      <template #footer><el-button @click="validationDialog = false">{{ t('cancel') }}</el-button><el-button type="primary" :loading="busy" :disabled="!shapesTurtle.trim() || !dataTurtle.trim()" @click="validateData">{{ t('runValidation') }}</el-button></template>
+      <template #footer><el-button @click="validationDialog = false">{{ t('cancel') }}</el-button><el-button :loading="busy" :disabled="!dataTurtle.trim()" @click="validateManagedConstraints">{{ t('validateManagedConstraints') }}</el-button><el-button type="primary" :loading="busy" :disabled="!shapesTurtle.trim() || !dataTurtle.trim()" @click="validateData">{{ t('runValidation') }}</el-button></template>
     </el-dialog>
     <el-dialog v-model="adminDialog" :title="t('userManagement')" width="820px">
       <el-form :inline="true" class="admin-create-form" @submit.prevent="createAdminUser">
