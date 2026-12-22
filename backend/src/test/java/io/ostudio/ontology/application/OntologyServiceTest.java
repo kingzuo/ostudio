@@ -33,7 +33,7 @@ class OntologyServiceTest {
   UUID id=UUID.randomUUID();var workspace=new OntologyWorkspaceEntity(id,"Asset","https://example.org/asset#",null,"{\"classes\":[],\"properties\":[]}");
   when(repository.findById(id)).thenReturn(Optional.of(workspace));when(dependencies.existsByTargetOntologyId(id)).thenReturn(false);
   service.delete(id);
-  verify(audit).record(id,"DELETE","{}");verify(dependencies).deleteAllBySourceOntologyId(id);verify(graphStore).removeGraph(id);verify(repository).delete(workspace);
+  var details=org.mockito.ArgumentCaptor.forClass(String.class);verify(audit).record(eq(id),eq("DELETE"),details.capture());assertTrue(details.getValue().contains(id.toString()));assertTrue(details.getValue().contains("Asset"));verify(dependencies).deleteAllBySourceOntologyId(id);verify(graphStore).removeGraph(id);verify(repository).delete(workspace);
  }
  @Test void refusesToDeleteOntologyReferencedByAnotherWorkspace(){
   UUID id=UUID.randomUUID();var workspace=new OntologyWorkspaceEntity(id,"Asset","https://example.org/asset#",null,"{\"classes\":[],\"properties\":[]}");
