@@ -1,12 +1,78 @@
 package io.ostudio.ontology.domain;
 
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Collectors;
+import java.util.Set;
 
-/** Immutable UOM aggregate content, independent from Apache Jena. */
-public record OntologyModel(List<OntologyClass> classes,List<OntologyProperty> properties) {
- public OntologyModel { classes=List.copyOf(Objects.requireNonNullElse(classes,List.of())); properties=List.copyOf(Objects.requireNonNullElse(properties,List.of())); unique(classes.stream().map(OntologyClass::uri).toList(),"class URI"); unique(properties.stream().map(OntologyProperty::uri).toList(),"property URI"); var uris=classes.stream().map(OntologyClass::uri).collect(Collectors.toSet()); for(var c:classes) if(c.superClassUri()!=null&&!uris.contains(c.superClassUri())) throw new IllegalArgumentException("Unknown superclass URI: "+c.superClassUri()); for(var p:properties){ if(!uris.contains(p.domainUri())) throw new IllegalArgumentException("Property domain must reference a class: "+p.domainUri()); if(p.kind()==PropertyKind.OBJECT&&!uris.contains(p.rangeUri())) throw new IllegalArgumentException("Object property range must reference a class: "+p.rangeUri()); } }
- public static OntologyModel empty(){return new OntologyModel(List.of(),List.of());}
- private static void unique(List<String> values,String name){if(values.stream().distinct().count()!=values.size())throw new IllegalArgumentException("Duplicate "+name);}
+/**
+ * Immutable Unified Ontology Model (UOM).
+ *
+ * <p>This type deliberately contains no Apache Jena classes. It is the platform's
+ * canonical editing model and is validated before it reaches a semantic adapter.</p>
+ */
+public record OntologyModel(List<OntologyClass> classes, List<OntologyProperty> properties) {
+    public OntologyModel {
+        classes = List.copyOf(Objects.requireNonNullElse(classes, List.of()));
+        properties = List.copyOf(Objects.requireNonNullElse(properties, List.of()));
+
+        unique(classes.stream().map(OntologyClass::uri).toList(), "class URI");
+        unique(properties.stream().map(OntologyProperty::uri).toList(), "property URI");
+
+        Set<String> allUris = new HashSet<>();
+        classes.forEach(item -> allUris.add(item.uri()));
+        for (OntologyProperty property : properties) {
+            if (!allUris.add(property.uri())) {
+                throw new IllegalArgumentException("URI is used by more than one ontology element: " + property.uri());
+            }
+        }
+
+        Map<String, OntologyClass> classesByUri = new HashMap<>();
+        classes.forEach(item -> classesByUri.put(item.uri(), item));
+
+        for (OntologyClass ontologyClass : classes) {
+            String parentUri = ontologyClass.superClassUri();
+            if (parentUri != null && !classesByUri.containsKey(parentUri)) {
+                throw new IllegalArgumentException("Unknown superclass URI: " + parentUri);
+            }
+        }
+        validateAcyclicHierarchy(classesByUri);
+
+        for (OntologyProperty property : properties) {
+            if (!classesByUri.containsKey(property.domainUri())) {
+                throw new IllegalArgumentException("Property domain must reference a class: " + property.domainUri());
+            }
+            if (property.kind() == PropertyKind.OBJECT && !classesByUri.containsKey(property.rangeUri())) {
+                throw new IllegalArgumentException("Object property range must reference a class: " + property.rangeUri());
+            }
+        }
+    }
+
+    public static OntologyModel empty() {
+        return new OntologyModel(List.of(), List.of());
+    }
+
+    private static void unique(List<String> values, String name) {
+        if (values.stream().distinct().count() != values.size()) {
+            throw new IllegalArgumentException("Duplicate " + name);
+        }
+    }
+
+    private static void validateAcyclicHierarchy(Map<String, OntologyClass> classesByUri) {
+        Set<String> completed = new HashSet<>();
+        for (String start : classesByUri.keySet()) {
+            Set<String> path = new HashSet<>();
+            String current = start;
+            while (current != null && !completed.contains(current)) {
+                if (!path.add(current)) {
+                    throw new IllegalArgumentException("Cyclic class hierarchy detected at: " + current);
+                }
+                OntologyClass item = classesByUri.get(current);
+                current = item == null ? null : item.superClassUri();
+            }
+            completed.addAll(path);
+        }
+    }
 }
