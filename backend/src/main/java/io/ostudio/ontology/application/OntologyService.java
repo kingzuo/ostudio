@@ -56,6 +56,7 @@ public class OntologyService {
  @Transactional
  public OntologyModel importTurtle(UUID id,String turtle){var workspace=find(id);var model=engine.importTurtle(toDefinition(workspace),turtle);workspace.updateModelJson(writeModel(model));var saved=repository.saveAndFlush(workspace);syncSemanticGraph(saved,model);audit.record(id,"IMPORT","{}");return model;}
  public ShaclValidationResult validate(UUID id,String shapesTurtle,String dataTurtle){find(id);return validator.validate(shapesTurtle,dataTurtle);}
+ public String exportConstraintShapes(UUID id){return constraintAdapter.toShapesTurtle(readModel(find(id)));}
  public ShaclValidationResult validateUomConstraints(UUID id,String dataTurtle){\n  OntologyModel model=readModel(find(id));\n  return validator.validate(constraintAdapter.toShapesTurtle(model),dataTurtle);\n }
 
  /** Rebuilds TDB2 projections from the PostgreSQL source of truth after application startup. */
