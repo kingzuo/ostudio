@@ -16,7 +16,6 @@ class JenaRdfsReasoningAdapterTest {
                 ex:Machine a owl:Class ; rdfs:subClassOf ex:Asset .
                 ex:Site a owl:Class .
                 ex:locatedAt a owl:ObjectProperty ; rdfs:domain ex:Asset ; rdfs:range ex:Site .
-                ex:machine-001 ex:locatedAt ex:site-001 .
                 """;
         var result = adapter.reasonRdfs(turtle, "ex:machine-001 ex:locatedAt ex:site-001 .");
         assertTrue(result.assertedStatementCount() > 0);
