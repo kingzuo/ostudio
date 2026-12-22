@@ -14,6 +14,8 @@ type OntologyVersionSummary = { id: string; ontologyId: string; versionNumber: n
 type OntologyVersionSnapshot = { version: OntologyVersionSummary; model: OntologyModel }
 type VersionChange<T> = { type: 'ADDED' | 'REMOVED' | 'MODIFIED'; before: T | null; after: T | null }
 type OntologyVersionComparison = { fromVersion: OntologyVersionSummary; toVersion: OntologyVersionSummary; classChanges: VersionChange<OntologyClass>[]; propertyChanges: VersionChange<OntologyProperty>[] }
+type ReasonedStatement = { subject: string; predicate: string; object: string; objectType: string; datatype: string | null; language: string | null }
+type ReasoningResult = { assertedStatementCount: number; inferredStatementCount: number; statements: ReasonedStatement[] }
 
 const locale = ref<Locale>('zh-CN')
 const t = (key: string) => messages[locale.value][key] ?? key
@@ -40,6 +42,8 @@ const validationDialog = ref(false)
 const shapesTurtle = ref('')
 const dataTurtle = ref('')
 const validationResult = ref<{ conforms: boolean; reportTurtle: string } | null>(null)
+const reasoningDialog = ref(false)
+const reasoningResult = ref<ReasoningResult | null>(null)
 const versionDialog = ref(false)
 const auditDialog = ref(false)
 const auditEvents = ref<AuditEvent[]>([])
@@ -394,6 +398,15 @@ async function exportVersion(versionId: string) {
     const a = document.createElement('a'); a.href = url; a.download = 'ontology-version-' + versionId + '.ttl'; a.click(); URL.revokeObjectURL(url)
   } catch (e) { setError(e instanceof Error ? e.message : t('exportFailed')) }
 }
+async function runRdfsReasoning() {
+  if (!activeOntologyId.value) return
+  busy.value = true; errorMessage.value = ''; reasoningResult.value = null
+  try {
+    reasoningResult.value = await request<ReasoningResult>('/api/ontologies/' + activeOntologyId.value + '/reasoning/rdfs', { method: 'POST' })
+    reasoningDialog.value = true
+  } catch (e) { setError(e instanceof Error ? e.message : t('reasoningFailed')) }
+  finally { busy.value = false }
+}
 async function validateData() {
   if (!activeOntologyId.value || !shapesTurtle.value.trim() || !dataTurtle.value.trim()) return
   busy.value = true; errorMessage.value = ''; validationResult.value = null
@@ -439,7 +452,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <el-button :disabled="!activeOntologyId" @click="openAuditDialog">{{ t('auditTimeline') }}</el-button>
         <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" :disabled="!activeOntologyId" :loading="busy" @click="saveModel">{{ t('saveModel') }}</el-button>
         <input id="turtle-import" type="file" accept=".ttl,.turtle,text/turtle" hidden @change="importTurtle" />
-        <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" :disabled="!activeOntologyId" @click="chooseImport">{{ t('importTurtle') }}</el-button><el-button v-if="['ADMIN','MODELER','REVIEWER'].includes(currentRole)" :disabled="!activeOntologyId" @click="validationDialog = true">{{ t('validateData') }}</el-button>
+        <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" :disabled="!activeOntologyId" @click="chooseImport">{{ t('importTurtle') }}</el-button><el-button v-if="['ADMIN','MODELER','REVIEWER'].includes(currentRole)" :disabled="!activeOntologyId" @click="validationDialog = true">{{ t('validateData') }}</el-button><el-button :disabled="!activeOntologyId" :loading="busy" @click="runRdfsReasoning">{{ t('runReasoning') }}</el-button>
         <el-button type="primary" :disabled="!activeOntologyId" @click="exportTurtle">{{ t('exportTurtle') }}</el-button>
       </div>
     </header>
@@ -574,6 +587,20 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <el-empty v-if="!comparison.classChanges.length && !comparison.propertyChanges.length" :description="t('noDifferences')" />
       </el-card>
       <template #footer><el-button @click="versionDialog = false">{{ t('close') }}</el-button></template>
+    </el-dialog>
+    <el-dialog v-model="reasoningDialog" :title="t('rdfsReasoning')" width="900px">
+      <div v-if="reasoningResult" class="reasoning-summary">
+        <el-tag effect="plain">{{ t('assertedFacts') }}: {{ reasoningResult.assertedStatementCount }}</el-tag>
+        <el-tag type="success" effect="plain">{{ t('inferredFacts') }}: {{ reasoningResult.inferredStatementCount }}</el-tag>
+      </div>
+      <el-table v-if="reasoningResult" :data="reasoningResult.statements" size="small" max-height="480">
+        <el-table-column prop="subject" :label="t('subject')" min-width="220" show-overflow-tooltip />
+        <el-table-column prop="predicate" :label="t('predicate')" min-width="220" show-overflow-tooltip />
+        <el-table-column prop="object" :label="t('object')" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="objectType" :label="t('objectType')" width="110" />
+      </el-table>
+      <el-empty v-if="reasoningResult && !reasoningResult.inferredStatementCount" :description="t('noInferredFacts')" />
+      <template #footer><el-button @click="reasoningDialog = false">{{ t('close') }}</el-button></template>
     </el-dialog>
     <el-dialog v-model="validationDialog" :title="t('validateData')" width="760px">
       <el-form label-position="top">
