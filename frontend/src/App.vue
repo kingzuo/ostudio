@@ -43,7 +43,9 @@ const busy = ref(false)
 const errorMessage = ref('')
 const selected = ref<{ type: 'class' | 'property'; id: string } | null>(null)
 const dialog = ref<'class' | 'property' | null>(null)
-const validationDialog = ref(false)\nconst constraintDialog = ref(false)\nconst draftConstraint = ref({ label: '', localName: '', kind: 'REQUIRED' as ConstraintKind, severity: 'VIOLATION' as 'INFO' | 'WARNING' | 'VIOLATION', parameter: '', message: '' })
+const validationDialog = ref(false)
+const constraintDialog = ref(false)
+const draftConstraint = ref({ label: '', localName: '', kind: 'REQUIRED' as ConstraintKind, severity: 'VIOLATION' as 'INFO' | 'WARNING' | 'VIOLATION', parameter: '', message: '' })
 const shapesTurtle = ref('')
 const dataTurtle = ref('')
 const validationResult = ref<{ conforms: boolean; reportTurtle: string } | null>(null)
@@ -81,6 +83,9 @@ const selectedProperty = computed(() => selected.value?.type === 'property' ? mo
 const superClassCandidates = computed(() => model.value.classes.filter(c => c.id !== selected.value?.id))
 const inversePropertyCandidates = computed(() => selectedProperty.value
   ? model.value.properties.filter(item => item.kind === 'OBJECT' && item.id !== selectedProperty.value?.id)
+  : [])
+const selectedPropertyConstraints = computed(() => selectedProperty.value
+  ? model.value.constraints.filter(item => item.targetPropertyUri === selectedProperty.value?.uri)
   : [])
 type CanvasPosition = { x: number; y: number }
 const canvasPositions = ref<Record<string, CanvasPosition>>({})
@@ -223,19 +228,17 @@ function openConstraintDialog() {
 }
 async function addConstraint() {
   const property = selectedProperty.value
-  const local = draftConstraint.value.localName.trim() || draftConstraint.value.label.trim().replace(/\\s+/g, '')
+  const local = draftConstraint.value.localName.trim() || draftConstraint.value.label.trim().replace(/\s+/g, '')
   if (!property || !draftConstraint.value.label.trim() || !local) return
   const uri = makeUri(local)
   if (model.value.constraints.some(item => item.uri === uri)) { setError(t('constraintUriExists')); return }
   const kind = draftConstraint.value.kind
   const parameterKey = kind === 'DATATYPE' ? 'datatypeUri' : kind === 'CLASS' ? 'classUri' : kind === 'PATTERN' ? 'pattern' : 'value'
-  const parameters = ['REQUIRED'].includes(kind) ? {} : { [parameterKey]: draftConstraint.value.parameter.trim() }
-  try {
-    const item: OntologyConstraint = { id: newId(), uri, label: draftConstraint.value.label.trim(), definition: '', targetClassUri: property.domainUri, targetPropertyUri: property.uri, kind, severity: draftConstraint.value.severity, parameters, message: draftConstraint.value.message.trim(), examples: [] }
-    model.value.constraints.push(item)
-    if (await saveModel()) constraintDialog.value = false
-    else model.value.constraints = model.value.constraints.filter(value => value.id !== item.id)
-  } catch (e) { setError(e instanceof Error ? e.message : t('constraintCreateFailed')) }
+  const parameters: Record<string, string> = kind === 'REQUIRED' ? {} : { [parameterKey]: draftConstraint.value.parameter.trim() }
+  const item: OntologyConstraint = { id: newId(), uri, label: draftConstraint.value.label.trim(), definition: '', targetClassUri: property.domainUri, targetPropertyUri: property.uri, kind, severity: draftConstraint.value.severity, parameters, message: draftConstraint.value.message.trim(), examples: [] }
+  model.value.constraints.push(item)
+  if (await saveModel()) constraintDialog.value = false
+  else model.value.constraints = model.value.constraints.filter(value => value.id !== item.id)
 }
 async function removeConstraint(id: string) {
   const previous = model.value.constraints
@@ -830,86 +833,14 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
             <el-option v-for="kind in ['REQUIRED','MIN_COUNT','MAX_COUNT','DATATYPE','CLASS','PATTERN','MIN_LENGTH','MAX_LENGTH','MIN_INCLUSIVE','MAX_INCLUSIVE']" :key="kind" :label="kind" :value="kind" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="draftConstraint.kind !== 'REQUIRED'" :label="t('constraintParameter')"><el-input v-model="draftConstraint.parameter" :placeholder="draftConstraint.kind === 'PATTERN' ? '^[A-Z]+
-      <el-form label-position="top">
-        <el-form-item :label="t('shaclShapes')"><el-input v-model="shapesTurtle" type="textarea" :rows="7" :placeholder="t('shaclShapesHint')" /></el-form-item>
-        <el-form-item :label="t('dataGraph')"><el-input v-model="dataTurtle" type="textarea" :rows="7" :placeholder="t('dataGraphHint')" /></el-form-item>
-      </el-form>
-      <el-alert v-if="validationResult" :title="validationResult.conforms ? t('validationPassed') : t('validationFailed')" :type="validationResult.conforms ? 'success' : 'error'" show-icon :closable="false" />
-      <pre v-if="validationResult" class="validation-report">{{ validationResult.reportTurtle }}</pre>
-      <template #footer><el-button @click="validationDialog = false">{{ t('cancel') }}</el-button><el-button type="primary" :loading="busy" :disabled="!shapesTurtle.trim() || !dataTurtle.trim()" @click="validateData">{{ t('runValidation') }}</el-button></template>
-    </el-dialog>
-    <el-dialog v-model="adminDialog" :title="t('userManagement')" width="820px">
-      <el-form :inline="true" class="admin-create-form" @submit.prevent="createAdminUser">
-        <el-form-item :label="t('username')"><el-input v-model="adminNewUser.username" maxlength="80" /></el-form-item>
-        <el-form-item :label="t('password')"><el-input v-model="adminNewUser.password" type="password" show-password maxlength="128" /></el-form-item>
-        <el-form-item :label="t('role')">
-          <el-select v-model="adminNewUser.role" style="width:140px">
-            <el-option v-for="role in ['ADMIN','MODELER','REVIEWER','VIEWER']" :key="role" :label="t('role' + role)" :value="role" />
+        <el-form-item v-if="draftConstraint.kind !== 'REQUIRED'" :label="t('constraintParameter')">
+          <el-input v-model="draftConstraint.parameter" :placeholder="draftConstraint.kind === 'PATTERN' ? '^[A-Z]+$' : draftConstraint.kind === 'DATATYPE' || draftConstraint.kind === 'CLASS' ? 'https://...' : '1'" />
+        </el-form-item>
+        <el-form-item :label="t('severity')">
+          <el-select v-model="draftConstraint.severity" class="full-width">
+            <el-option label="INFO" value="INFO" /><el-option label="WARNING" value="WARNING" /><el-option label="VIOLATION" value="VIOLATION" />
           </el-select>
         </el-form-item>
-        <el-form-item><el-button type="primary" :loading="busy" :disabled="!adminNewUser.username.trim() || adminNewUser.password.length < 12" @click="createAdminUser">{{ t('createUser') }}</el-button></el-form-item>
-      </el-form>
-      <el-table :data="adminUsers" size="small" max-height="430">
-        <el-table-column prop="username" :label="t('username')" min-width="150" />
-        <el-table-column :label="t('role')" min-width="160">
-          <template #default="{ row }">
-            <el-select :model-value="row.role" :disabled="row.username === currentUser" size="small" @change="updateAdminUser(row, $event)">
-              <el-option v-for="role in ['ADMIN','MODELER','REVIEWER','VIEWER']" :key="role" :label="t('role' + role)" :value="role" />
-            </el-select>
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('accountStatus')" width="130">
-          <template #default="{ row }">
-            <el-switch :model-value="row.enabled" :disabled="row.username === currentUser" @change="updateAdminUser(row, row.role, $event)" />
-            <el-tag size="small" :type="row.enabled ? 'success' : 'info'">{{ t(row.enabled ? 'enabled' : 'disabled') }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('actions')" width="130">
-          <template #default="{ row }"><el-button link type="primary" @click="resetAdminPassword(row)">{{ t('resetPassword') }}</el-button></template>
-        </el-table-column>
-      </el-table>
-      <el-alert class="admin-security-note" :title="t('adminSelfProtection')" type="info" :closable="false" />
-      <template #footer><el-button @click="adminDialog = false">{{ t('close') }}</el-button></template>
-    </el-dialog>
-    <el-dialog v-model="auditDialog" :title="t('auditTimeline')" width="760px">
-      <el-table :data="auditEvents" size="small" max-height="480">
-        <el-table-column prop="occurredAt" :label="t('occurredAt')" min-width="180" />
-        <el-table-column prop="actor" :label="t('actor')" width="130" />
-        <el-table-column :label="t('event')" width="160"><template #default="{ row }">{{ t('audit' + row.eventType) }}</template></el-table-column>
-        <el-table-column prop="details" :label="t('details')" min-width="140" />
-      </el-table>
-      <el-empty v-if="!auditEvents.length" :description="t('noAuditEvents')" />
-      <template #footer><el-button @click="auditDialog = false">{{ t('close') }}</el-button></template>
-    </el-dialog>
-    <el-dialog v-model="loginDialog" :title="t('signIn')" width="420px" :close-on-click-modal="false" :show-close="false">
-      <el-form label-position="top" @submit.prevent="authenticate">
-        <el-form-item :label="t('username')"><el-input v-model="loginUsername" autocomplete="username" /></el-form-item>
-        <el-form-item :label="t('password')"><el-input v-model="loginPassword" type="password" show-password autocomplete="current-password" @keyup.enter="authenticate" /></el-form-item>
-      </el-form>
-      <el-alert v-if="authError" :title="authError" type="error" :closable="false" />
-      <template #footer><el-button type="primary" :loading="busy" :disabled="!loginUsername.trim() || !loginPassword" @click="authenticate">{{ t('login') }}</el-button></template>
-    </el-dialog>
-    <el-dialog v-model="dialog" :title="dialog === 'class' ? t('addClass') : t('addProperty')" width="480px">
-      <el-form v-if="dialog === 'class'" label-position="top">
-        <el-form-item :label="t('classLabel')" required><el-input v-model="draftClass.label" :placeholder="t('equipmentExample')" /></el-form-item>
-        <el-form-item :label="t('uriLocalName')"><el-input v-model="draftClass.localName" :placeholder="t('equipmentOptional')" /></el-form-item>
-        <el-form-item :label="t('comment')"><el-input v-model="draftClass.comment" type="textarea" /></el-form-item>
-      </el-form>
-      <el-form v-else label-position="top">
-        <el-form-item :label="t('propertyKind')"><el-radio-group v-model="draftProperty.kind"><el-radio-button value="OBJECT">{{ t('objectRelation') }}</el-radio-button><el-radio-button value="DATATYPE">{{ t('dataAttribute') }}</el-radio-button></el-radio-group></el-form-item>
-        <el-form-item :label="t('label')" required><el-input v-model="draftProperty.label" :placeholder="t('propertyExample')" /></el-form-item>
-        <el-form-item :label="t('uriLocalName')"><el-input v-model="draftProperty.localName" :placeholder="t('optional')" /></el-form-item>
-        <el-form-item :label="t('domainClass')"><el-select v-model="draftProperty.domainUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select></el-form-item>
-        <el-form-item :label="t('range')"><el-select v-if="draftProperty.kind === 'OBJECT'" v-model="draftProperty.rangeUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select><el-select v-else v-model="draftProperty.rangeUri" class="full-width"><el-option v-for="d in ['string','integer','decimal','boolean','date','dateTime']" :key="d" :label="'xsd:' + d" :value="'http://www.w3.org/2001/XMLSchema#' + d" /></el-select></el-form-item>
-        <el-form-item :label="t('comment')"><el-input v-model="draftProperty.comment" type="textarea" /></el-form-item>
-      </el-form>
-      <template #footer><el-button @click="dialog = null">{{ t('cancel') }}</el-button><el-button type="primary" @click="dialog === 'class' ? addClass() : addProperty()">{{ t('create') }}</el-button></template>
-    </el-dialog>
-  </div>
-</template>
- : draftConstraint.kind === 'DATATYPE' || draftConstraint.kind === 'CLASS' ? 'https://...' : '1'" /></el-form-item>
-        <el-form-item :label="t('severity')"><el-select v-model="draftConstraint.severity" class="full-width"><el-option label="INFO" value="INFO" /><el-option label="WARNING" value="WARNING" /><el-option label="VIOLATION" value="VIOLATION" /></el-select></el-form-item>
         <el-form-item :label="t('validationMessage')"><el-input v-model="draftConstraint.message" type="textarea" :rows="2" /></el-form-item>
       </el-form>
       <template #footer><el-button @click="constraintDialog = false">{{ t('cancel') }}</el-button><el-button type="primary" :loading="busy" @click="addConstraint">{{ t('create') }}</el-button></template>
