@@ -50,6 +50,9 @@ const reasoningDataTurtle = ref('')
 const reasoningResult = ref<ReasoningResult | null>(null)
 const versionDialog = ref(false)
 const dependencyDialog = ref(false)
+const semanticViewDialog = ref(false)
+const semanticViewTurtle = ref('')
+const semanticViewLoading = ref(false)
 const dependencyItems = ref<OntologyDependency[]>([])
 const dependencyGraph = ref<OntologyDependencyGraph | null>(null)
 const dependencyTargetId = ref('')
@@ -399,6 +402,19 @@ async function openDependencyDialog() {
   dependencyTargetVersions.value = []
   await loadDependencies()
 }
+function copySemanticView() { void navigator.clipboard.writeText(semanticViewTurtle.value) }
+async function openSemanticView() {
+  if (!activeOntologyId.value) return
+  semanticViewDialog.value = true
+  semanticViewLoading.value = true
+  semanticViewTurtle.value = ''
+  try {
+    const response = await fetch('/api/ontologies/' + activeOntologyId.value + '/semantic-view', { headers: authHeaders() })
+    if (!response.ok) throw new Error((await response.text()) || response.statusText)
+    semanticViewTurtle.value = await response.text()
+  } catch (e) { setError(e instanceof Error ? e.message : t('semanticViewFailed')) }
+  finally { semanticViewLoading.value = false }
+}
 async function onDependencyTargetChange(id: string) {
   dependencyTargetId.value = id
   dependencyVersionId.value = ''
@@ -554,6 +570,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
           <el-button type="danger" plain :loading="busy" @click="reviewDraft(false)">{{ t('reject') }}</el-button>
         </template></template>
         <el-button :disabled="!activeOntologyId" @click="openDependencyDialog">{{ t('dependencies') }}</el-button>
+        <el-button :disabled="!activeOntologyId" @click="openSemanticView">{{ t('semanticView') }}</el-button>
         <el-button :disabled="!activeOntologyId" @click="openVersionDialog">{{ t('versions') }}</el-button>
         <el-button :disabled="!activeOntologyId" @click="openAuditDialog">{{ t('auditTimeline') }}</el-button>
         <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" :disabled="!activeOntologyId" :loading="busy" @click="saveModel">{{ t('saveModel') }}</el-button>
@@ -725,6 +742,16 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         </div>
       </div>
       <template #footer><el-button @click="dependencyDialog = false">{{ t('close') }}</el-button></template>
+    </el-dialog>
+    <el-dialog v-model="semanticViewDialog" :title="t('semanticView')" width="900px">
+      <div v-loading="semanticViewLoading">
+        <el-alert :title="t('semanticViewReadonly')" type="info" :closable="false" show-icon />
+        <el-input v-model="semanticViewTurtle" type="textarea" :rows="20" readonly class="semantic-view-editor" />
+      </div>
+      <template #footer>
+        <el-button :disabled="!semanticViewTurtle" @click="copySemanticView">{{ t('copyTurtle') }}</el-button>
+        <el-button @click="semanticViewDialog = false">{{ t('close') }}</el-button>
+      </template>
     </el-dialog>
     <el-dialog v-model="reasoningDialog" :title="t('rdfsReasoning')" width="900px">
       <el-form label-position="top"><el-form-item :label="t('reasoningDataGraph')"><el-input v-model="reasoningDataTurtle" type="textarea" :rows="7" :placeholder="t('reasoningDataGraphHint')" /></el-form-item></el-form>
