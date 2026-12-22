@@ -50,11 +50,11 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known_hosts_file"
           chmod 600 "$key_file" "$known_hosts_file"
           port="${SSH_PORT:-22}"
-          ssh -i "$key_file" -p "$port" \\
-            -o BatchMode=yes \\
-            -o IdentitiesOnly=yes \\
-            -o StrictHostKeyChecking=yes \\
-            -o UserKnownHostsFile="$known_hosts_file" \\
+          ssh -i "$key_file" -p "$port" \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$known_hosts_file" \
             "$ALIYUN_USER@$ALIYUN_HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
           APP_DIR=/opt/ostudio
