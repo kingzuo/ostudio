@@ -14,6 +14,8 @@ OStudio provides a bilingual visual workspace for defining business concepts, pr
 - Apache Jena TDB2 named graphs for persisted RDF/OWL projections.
 - Startup reconciliation that rebuilds TDB2 graphs from PostgreSQL drafts.
 - Immutable published versions with versioned UOM and Turtle snapshots.
+- Spring Security authentication, four RBAC roles, reviewer separation, and append-only audit history.
+- Bilingual administrator console for account creation, role changes, account activation/deactivation, and password resets.
 
 ## Technology baseline
 
@@ -50,7 +52,7 @@ OSTUDIO_BOOTSTRAP_ADMIN_USERNAME=admin OSTUDIO_BOOTSTRAP_ADMIN_PASSWORD='use-a-u
 
 Flyway applies database migrations on startup (V1 workspace persistence, V2 immutable ontology versions, V3 review workflow, V4 authentication and audit). The backend uses `./data/tdb2` for its local TDB2 store by default; override with `TDB2_LOCATION`. Local data is ignored by Git.
 
-The bootstrap administrator is created only when the configured username does not exist. No default credentials are committed. The API uses HTTP Basic; use HTTPS outside local development. Create additional accounts through `POST /api/admin/users` with one of `ADMIN`, `MODELER`, `REVIEWER`, or `VIEWER`. See [Security and Audit](docs/SECURITY-AND-AUDIT.md).
+The bootstrap administrator is created only when the configured username does not exist. No default credentials are committed. The API uses HTTP Basic; use HTTPS outside local development. Administrators can manage accounts in the UI or through `POST /api/admin/users`, `PUT /api/admin/users/{username}`, and `POST /api/admin/users/{username}/password`. Roles are `ADMIN`, `MODELER`, `REVIEWER`, and `VIEWER`. See [Security and Audit](docs/SECURITY-AND-AUDIT.md).
 
 Backend health endpoint: http://localhost:8080/api/health
 
@@ -79,6 +81,10 @@ PostgreSQL is the source of truth for ontology workspace metadata and editable U
 7. Keep a modular monolith until real operational boundaries justify services.
 
 See [Architecture](docs/ARCHITECTURE.md) for details.
+
+## Tests
+
+Run backend unit and integration tests with `mvn -B -f backend/pom.xml test`. The PostgreSQL integration test uses Testcontainers and requires Docker; it starts PostgreSQL 16 and applies the full Flyway migration chain. The GitHub Actions backend job verifies Docker availability and runs this test suite. Frontend type checking and production build run with `cd frontend && npm install && npm run build`.
 
 ## License
 

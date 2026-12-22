@@ -2,32 +2,36 @@ package io.ostudio.security;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.List;
-import java.util.Map;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/admin/users")
 public class AdminUserController {
-    public record CreateUserRequest(@NotBlank @Size(max=80) String username,
-        @NotBlank @Size(min=12, max=128) String password, @NotBlank String role) {}
-    private final OStudioUserRepository users;
-    private final PasswordEncoder encoder;
-    public AdminUserController(OStudioUserRepository users, PasswordEncoder encoder) {
-        this.users = users; this.encoder = encoder;
+    public record CreateUserRequest(
+        @NotBlank @Size(max=80) @Pattern(regexp="[A-Za-z0-9._-]{3,80}") String username,
+        @NotBlank @Size(min=12, max=128) String password,
+        @NotBlank String role) {}
+    public record UpdateUserRequest(@NotBlank String role, boolean enabled) {}
+    public record ResetPasswordRequest(@NotBlank @Size(min=12, max=128) String password) {}
+    public record UserView(String username, String role, boolean enabled) {}
+
+    private final AdminUserService service;
+    public AdminUserController(AdminUserService service) { this.service = service; }
+
+    @GetMapping public List<UserView> list() { return service.list(); }
+    @PostMapping public UserView create(@Valid @RequestBody CreateUserRequest request) {
+        return service.create(request.username(), request.password(), request.role());
     }
-    @GetMapping public List<Map<String, String>> list() {
-        return users.findAll().stream().map(u -> Map.of("username", u.getUsername(), "role", u.getRole())).toList();
+    @PutMapping("/{username}") public UserView update(@PathVariable String username,
+        @Valid @RequestBody UpdateUserRequest request, Authentication authentication) {
+        return service.update(username, request.role(), request.enabled(), authentication.getName());
     }
-    @PostMapping public Map<String, String> create(@Valid @RequestBody CreateUserRequest request) {
-        String role = request.role().toUpperCase();
-        if (!List.of("ADMIN", "MODELER", "REVIEWER", "VIEWER").contains(role))
-            throw new IllegalArgumentException("Unsupported role");
-        if (users.existsByUsername(request.username())) throw new IllegalArgumentException("Username already exists");
-        var saved = users.save(new OStudioUserEntity(request.username().trim(),
-            encoder.encode(request.password()), role));
-        return Map.of("username", saved.getUsername(), "role", saved.getRole());
+    @PostMapping("/{username}/password") public UserView resetPassword(@PathVariable String username,
+        @Valid @RequestBody ResetPasswordRequest request) {
+        return service.resetPassword(username, request.password());
     }
 }

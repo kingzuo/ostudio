@@ -29,11 +29,16 @@ The audit event table records ontology create, draft update, Turtle import, revi
 
 ## Operational boundary / 部署边界
 
-HTTP Basic must be served only over TLS outside local development. Keep bootstrap credentials in a secret manager/environment variables and remove bootstrap variables after first account creation. The current UI does not yet provide an account administration console; use the documented APIs. Audit details intentionally avoid storing full ontology payloads or credentials.
+HTTP Basic must be served only over TLS outside local development. Keep bootstrap credentials in a secret manager/environment variables and remove bootstrap variables after first account creation. Administrators can manage users in the bilingual UI: create accounts, change roles, enable/disable accounts, and reset passwords. An administrator cannot change their own role or disable their own account. Audit details intentionally avoid storing full ontology payloads or credentials.
 
 
 ## Account administration / 账号管理
 
-Read the current identity with `GET /api/auth/me`. Administrators create accounts with `POST /api/admin/users`, using JSON fields `username`, `password`, and `role`. Supported roles are `ADMIN`, `MODELER`, `REVIEWER`, and `VIEWER`; passwords must be at least 12 characters. `GET /api/admin/users` lists usernames and roles only, never password hashes.
+Read the current identity with `GET /api/auth/me`. Administrators create accounts with `POST /api/admin/users`, using JSON fields `username`, `password`, and `role`. Supported roles are `ADMIN`, `MODELER`, `REVIEWER`, and `VIEWER`; passwords must be at least 12 characters. `GET /api/admin/users` lists usernames, roles, and enabled status only, never password hashes. `PUT /api/admin/users/{username}` changes role and enabled status. `POST /api/admin/users/{username}/password` resets a password. Passwords must contain at least 12 characters. The final enabled administrator cannot be demoted or disabled.
 
 The web UI keeps the HTTP Basic token in tab-scoped session storage. Base64 is encoding, not encryption; use HTTPS and maintain strong XSS protections. No password reset or self-service password change flow is included in this MVP.
+
+
+## PostgreSQL integration tests / PostgreSQL 集成测试
+
+The backend test suite includes a Testcontainers-backed PostgreSQL integration test. It starts a real PostgreSQL 16 container, applies all Flyway migrations, starts the Spring application context, and verifies authentication, role enforcement, user lifecycle operations, ontology persistence, audit actor attribution, and append-only audit enforcement. The integration test is skipped only when Docker is unavailable (for example, on a developer machine without a Docker daemon); GitHub Actions Linux runners execute it with Docker available.

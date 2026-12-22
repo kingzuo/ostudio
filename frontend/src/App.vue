@@ -4,6 +4,7 @@ import { messages, type Locale } from './i18n'
 import { VueFlow, type Node, type Edge } from '@vue-flow/core'
 import type { Connection, NodeMouseEvent } from '@vue-flow/core'
 
+type AdminUser = { username: string; role: string; enabled: boolean }
 type AuditEvent = { id: string; ontologyId: string; actor: string; eventType: string; details: string; occurredAt: string }
 type OntologyDefinition = { id: string; name: string; namespace: string; description?: string }
 type OntologyClass = { id: string; uri: string; label: string; comment: string; superClassUri: string | null }
@@ -48,6 +49,9 @@ const reasoningResult = ref<ReasoningResult | null>(null)
 const versionDialog = ref(false)
 const auditDialog = ref(false)
 const auditEvents = ref<AuditEvent[]>([])
+const adminDialog = ref(false)
+const adminUsers = ref<AdminUser[]>([])
+const adminNewUser = ref({ username: '', password: '', role: 'MODELER' })
 const versionLabel = ref('')
 const versions = ref<OntologyVersionSummary[]>([])
 const selectedVersion = ref<OntologyVersionSnapshot | null>(null)
@@ -321,6 +325,46 @@ function removeSelected() {
   selected.value = null
   void saveModel()
 }
+async function loadAdminUsers() {
+  adminUsers.value = await request<AdminUser[]>('/api/admin/users')
+}
+async function openAdminDialog() {
+  adminDialog.value = true
+  try { await loadAdminUsers() } catch (e) { setError(e instanceof Error ? e.message : t('adminUsersLoadFailed')) }
+}
+async function createAdminUser() {
+  if (!adminNewUser.value.username.trim() || adminNewUser.value.password.length < 12) return
+  busy.value = true
+  try {
+    await request<AdminUser>('/api/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(adminNewUser.value) })
+    adminNewUser.value = { username: '', password: '', role: 'MODELER' }
+    await loadAdminUsers()
+  } catch (e) { setError(e instanceof Error ? e.message : t('adminUserCreateFailed')) }
+  finally { busy.value = false }
+}
+async function updateAdminUser(user: AdminUser, role = user.role, enabled = user.enabled) {
+  busy.value = true
+  try {
+    const updated = await request<AdminUser>('/api/admin/users/' + encodeURIComponent(user.username), {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role, enabled })
+    })
+    Object.assign(user, updated)
+  } catch (e) { setError(e instanceof Error ? e.message : t('adminUserUpdateFailed')); await loadAdminUsers() }
+  finally { busy.value = false }
+}
+async function resetAdminPassword(user: AdminUser) {
+  const password = window.prompt(t('newPasswordPrompt'))
+  if (password === null) return
+  if (password.length < 12) { setError(t('passwordMinLength')); return }
+  busy.value = true
+  try {
+    await request<AdminUser>('/api/admin/users/' + encodeURIComponent(user.username) + '/password', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password })
+    })
+  } catch (e) { setError(e instanceof Error ? e.message : t('adminPasswordResetFailed')) }
+  finally { busy.value = false }
+}
 async function loadAuditEvents() {
   if (!activeOntologyId.value) return
   try { auditEvents.value = await request<AuditEvent[]>('/api/ontologies/' + activeOntologyId.value + '/audit-events') }
@@ -441,6 +485,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <el-select :model-value="locale" size="small" class="language-select" @change="setLocale"><el-option label="简体中文" value="zh-CN" /><el-option label="English" value="en-US" /></el-select>
         <el-tag :type="apiStatus === 'connected' || apiStatus === 'saved' ? 'success' : 'info'" effect="plain">{{ t(apiStatus) }}</el-tag>
         <el-tag v-if="currentUser" effect="plain">{{ currentUser }} · {{ t('role' + currentRole) }}</el-tag>
+        <el-button v-if="currentRole === 'ADMIN'" text @click="openAdminDialog">{{ t('userManagement') }}</el-button>
         <el-button v-if="currentUser" text @click="logout">{{ t('logout') }}</el-button>
         <el-tag effect="plain" :type="workflow.status === 'APPROVED' ? 'success' : workflow.status === 'REJECTED' ? 'danger' : workflow.status === 'IN_REVIEW' ? 'warning' : 'info'">{{ t('workflow' + workflow.status) }}</el-tag>
         <el-button v-if="['ADMIN','MODELER'].includes(currentRole) && (workflow.status === 'DRAFT' || workflow.status === 'REJECTED')" :disabled="!activeOntologyId" :loading="busy" @click="submitForReview">{{ t('submitReview') }}</el-button>
@@ -611,6 +656,39 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <el-alert v-if="validationResult" :title="validationResult.conforms ? t('validationPassed') : t('validationFailed')" :type="validationResult.conforms ? 'success' : 'error'" show-icon :closable="false" />
       <pre v-if="validationResult" class="validation-report">{{ validationResult.reportTurtle }}</pre>
       <template #footer><el-button @click="validationDialog = false">{{ t('cancel') }}</el-button><el-button type="primary" :loading="busy" :disabled="!shapesTurtle.trim() || !dataTurtle.trim()" @click="validateData">{{ t('runValidation') }}</el-button></template>
+    </el-dialog>
+    <el-dialog v-model="adminDialog" :title="t('userManagement')" width="820px">
+      <el-form :inline="true" class="admin-create-form" @submit.prevent="createAdminUser">
+        <el-form-item :label="t('username')"><el-input v-model="adminNewUser.username" maxlength="80" /></el-form-item>
+        <el-form-item :label="t('password')"><el-input v-model="adminNewUser.password" type="password" show-password maxlength="128" /></el-form-item>
+        <el-form-item :label="t('role')">
+          <el-select v-model="adminNewUser.role" style="width:140px">
+            <el-option v-for="role in ['ADMIN','MODELER','REVIEWER','VIEWER']" :key="role" :label="t('role' + role)" :value="role" />
+          </el-select>
+        </el-form-item>
+        <el-form-item><el-button type="primary" :loading="busy" :disabled="!adminNewUser.username.trim() || adminNewUser.password.length < 12" @click="createAdminUser">{{ t('createUser') }}</el-button></el-form-item>
+      </el-form>
+      <el-table :data="adminUsers" size="small" max-height="430">
+        <el-table-column prop="username" :label="t('username')" min-width="150" />
+        <el-table-column :label="t('role')" min-width="160">
+          <template #default="{ row }">
+            <el-select :model-value="row.role" :disabled="row.username === currentUser" size="small" @change="updateAdminUser(row, $event)">
+              <el-option v-for="role in ['ADMIN','MODELER','REVIEWER','VIEWER']" :key="role" :label="t('role' + role)" :value="role" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('accountStatus')" width="130">
+          <template #default="{ row }">
+            <el-switch :model-value="row.enabled" :disabled="row.username === currentUser" @change="updateAdminUser(row, row.role, $event)" />
+            <el-tag size="small" :type="row.enabled ? 'success' : 'info'">{{ t(row.enabled ? 'enabled' : 'disabled') }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('actions')" width="130">
+          <template #default="{ row }"><el-button link type="primary" @click="resetAdminPassword(row)">{{ t('resetPassword') }}</el-button></template>
+        </el-table-column>
+      </el-table>
+      <el-alert class="admin-security-note" :title="t('adminSelfProtection')" type="info" :closable="false" />
+      <template #footer><el-button @click="adminDialog = false">{{ t('close') }}</el-button></template>
     </el-dialog>
     <el-dialog v-model="auditDialog" :title="t('auditTimeline')" width="760px">
       <el-table :data="auditEvents" size="small" max-height="480">

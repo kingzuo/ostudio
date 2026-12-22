@@ -23,4 +23,6 @@ public class OStudioUserEntity {
     public String getPasswordHash() { return passwordHash; }
     public String getRole() { return role; }
     public boolean isEnabled() { return enabled; }
+    public void updateAccess(String role, boolean enabled) { this.role = role; this.enabled = enabled; }
+    public void changePassword(String passwordHash) { this.passwordHash = passwordHash; }
 }

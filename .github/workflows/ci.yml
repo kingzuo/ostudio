@@ -16,7 +16,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Test backend
+      - name: Verify Docker is available for PostgreSQL integration tests
+        run: docker info
+      - name: Test backend (unit + PostgreSQL Testcontainers integration)
         run: mvn -B -f backend/pom.xml test
 
   frontend:

@@ -5,3 +5,5 @@
 .version-publish-row{display:flex;gap:10px;align-items:center;margin-bottom:14px}.version-publish-row .el-input{flex:1}.version-table{margin-top:14px}.version-detail{margin-top:14px}.version-detail p{margin:8px 0 0;color:#718096;font-size:12px}
 
 .diff-item{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:8px 0;border-top:1px solid #edf0f4;font-size:12px}.diff-item small{flex-basis:100%;padding-left:2px;color:#8b97a7;font-size:10px;overflow-wrap:anywhere}
+
+.admin-create-form{display:flex;flex-wrap:wrap;gap:0 8px;padding:12px 12px 0;background:#f7f9fc;border:1px solid #e8edf2;border-radius:8px;margin-bottom:16px}.admin-create-form .el-form-item{margin-bottom:12px}.admin-security-note{margin-top:14px}
