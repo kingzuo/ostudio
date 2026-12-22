@@ -54,6 +54,20 @@ public record OntologyModel(List<OntologyClass> classes, List<OntologyProperty> 
                 if (property.uri().equals(property.inverseOfUri()) || inverse == null || inverse.kind() != PropertyKind.OBJECT) {
                     throw new IllegalArgumentException("Inverse property must reference another object property: " + property.inverseOfUri());
                 }
+                if (!property.domainUri().equals(inverse.rangeUri())
+                        || !property.rangeUri().equals(inverse.domainUri())) {
+                    throw new IllegalArgumentException("Inverse property domain/range must be reversed: "
+                            + property.uri() + " -> " + inverse.uri());
+                }
+            }
+            Set<PropertyCharacteristic> characteristics = property.characteristics();
+            if (characteristics.contains(PropertyCharacteristic.SYMMETRIC)
+                    && characteristics.contains(PropertyCharacteristic.ASYMMETRIC)) {
+                throw new IllegalArgumentException("A property cannot be both SYMMETRIC and ASYMMETRIC: " + property.uri());
+            }
+            if (characteristics.contains(PropertyCharacteristic.REFLEXIVE)
+                    && characteristics.contains(PropertyCharacteristic.IRREFLEXIVE)) {
+                throw new IllegalArgumentException("A property cannot be both REFLEXIVE and IRREFLEXIVE: " + property.uri());
             }
         }
     }

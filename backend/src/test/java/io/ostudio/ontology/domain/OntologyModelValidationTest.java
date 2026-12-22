@@ -84,4 +84,52 @@ class OntologyModelValidationTest {
                 domain.uri(), range.uri(), Set.of(), NS + "missing");
         assertThrows(IllegalArgumentException.class, () -> new OntologyModel(List.of(domain, range), List.of(property)));
     }
+    @Test
+    void acceptsInversePropertyWithReversedDomainAndRange() {
+        var asset = ontologyClass("asset", "Asset", null);
+        var site = ontologyClass("site", "Site", null);
+        var locatedAt = new OntologyProperty("locatedAt", NS + "locatedAt", "Located at", "",
+                PropertyKind.OBJECT, asset.uri(), site.uri(), Set.of(), NS + "containsAsset");
+        var containsAsset = new OntologyProperty("containsAsset", NS + "containsAsset", "Contains asset", "",
+                PropertyKind.OBJECT, site.uri(), asset.uri());
+
+        assertDoesNotThrow(() -> new OntologyModel(List.of(asset, site), List.of(locatedAt, containsAsset)));
+    }
+
+    @Test
+    void rejectsInversePropertyWithIncorrectDomainAndRange() {
+        var asset = ontologyClass("asset", "Asset", null);
+        var site = ontologyClass("site", "Site", null);
+        var region = ontologyClass("region", "Region", null);
+        var locatedAt = new OntologyProperty("locatedAt", NS + "locatedAt", "Located at", "",
+                PropertyKind.OBJECT, asset.uri(), site.uri(), Set.of(), NS + "containsAsset");
+        var containsAsset = new OntologyProperty("containsAsset", NS + "containsAsset", "Contains asset", "",
+                PropertyKind.OBJECT, region.uri(), asset.uri());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new OntologyModel(List.of(asset, site, region), List.of(locatedAt, containsAsset)));
+    }
+
+    @Test
+    void rejectsMutuallyExclusivePropertyCharacteristics() {
+        var asset = ontologyClass("asset", "Asset", null);
+        var property = new OntologyProperty("relatedTo", NS + "relatedTo", "Related to", "",
+                PropertyKind.OBJECT, asset.uri(), asset.uri(),
+                Set.of(PropertyCharacteristic.SYMMETRIC, PropertyCharacteristic.ASYMMETRIC), null);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new OntologyModel(List.of(asset), List.of(property)));
+    }
+
+    @Test
+    void rejectsMutuallyExclusiveReflexivityCharacteristics() {
+        var asset = ontologyClass("asset", "Asset", null);
+        var property = new OntologyProperty("relatedTo", NS + "relatedTo", "Related to", "",
+                PropertyKind.OBJECT, asset.uri(), asset.uri(),
+                Set.of(PropertyCharacteristic.REFLEXIVE, PropertyCharacteristic.IRREFLEXIVE), null);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new OntologyModel(List.of(asset), List.of(property)));
+    }
+
 }

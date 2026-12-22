@@ -55,6 +55,9 @@ const draftProperty = ref({ label: '', comment: '', localName: '', kind: 'OBJECT
 const selectedClass = computed(() => selected.value?.type === 'class' ? model.value.classes.find(c => c.id === selected.value?.id) ?? null : null)
 const selectedProperty = computed(() => selected.value?.type === 'property' ? model.value.properties.find(p => p.id === selected.value?.id) ?? null : null)
 const superClassCandidates = computed(() => model.value.classes.filter(c => c.id !== selected.value?.id))
+const inversePropertyCandidates = computed(() => selectedProperty.value
+  ? model.value.properties.filter(item => item.kind === 'OBJECT' && item.id !== selectedProperty.value?.id)
+  : [])
 type CanvasPosition = { x: number; y: number }
 const canvasPositions = ref<Record<string, CanvasPosition>>({})
 const canvasStorageKey = (ontologyId: string) => `ostudio-canvas-layout:${ontologyId}`
@@ -507,7 +510,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
             </el-form-item>
             <el-form-item v-if="selectedProperty.kind === 'OBJECT'" :label="t('inverseOf')">
               <el-select v-model="selectedProperty.inverseOfUri" class="full-width" clearable :placeholder="t('noInverse')">
-                <el-option v-for="p in model.properties.filter(item => item.kind === 'OBJECT' && item.id !== selectedProperty.id)" :key="p.uri" :label="p.label" :value="p.uri" />
+                <el-option v-for="p in inversePropertyCandidates" :key="p.uri" :label="p.label" :value="p.uri" />
               </el-select>
             </el-form-item>
           </el-form>
