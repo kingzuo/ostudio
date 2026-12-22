@@ -6,6 +6,14 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.riot.RDFDataMgr;
+import org.apache.jena.riot.Lang;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.OWL;
 
 class JenaOntologyAdapterTest {
  private final JenaOntologyAdapter adapter=new JenaOntologyAdapter();
@@ -20,9 +28,16 @@ class JenaOntologyAdapterTest {
    app:Inspection app:inspects <https://example.org/core#Asset> .
    """;
   String composed=adapter.composeTurtle(List.of(upstream,downstream));
-  assertTrue(composed.contains("https://example.org/core#Asset"));
-  assertTrue(composed.contains("https://example.org/app#Inspection"));
-  assertTrue(composed.contains("https://example.org/app#inspects"));
+  Model parsed=ModelFactory.createDefaultModel();
+  try {
+   RDFDataMgr.read(parsed,new ByteArrayInputStream(composed.getBytes(StandardCharsets.UTF_8)),Lang.TURTLE);
+   var asset=parsed.createResource("https://example.org/core#Asset");
+   var inspection=parsed.createResource("https://example.org/app#Inspection");
+   var inspects=parsed.createProperty("https://example.org/app#inspects");
+   assertTrue(parsed.contains(asset,RDF.type,OWL.Class));
+   assertTrue(parsed.contains(inspection,RDF.type,OWL.Class));
+   assertTrue(parsed.contains(inspection,inspects,asset));
+  } finally {parsed.close();}
  }
 
  @Test void exportsOntologyAsTurtle(){var item=new OntologyDefinition(UUID.randomUUID(),"Asset","https://example.org/asset#","Asset ontology");var turtle=adapter.exportTurtle(item);assertTrue(turtle.contains("owl:Ontology"));assertTrue(turtle.contains("Asset"));}
