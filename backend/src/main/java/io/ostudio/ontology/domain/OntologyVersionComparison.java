@@ -7,7 +7,8 @@ public record OntologyVersionComparison(
     OntologyVersionSummary fromVersion,
     OntologyVersionSummary toVersion,
     List<Change<OntologyClass>> classChanges,
-    List<Change<OntologyProperty>> propertyChanges
+    List<Change<OntologyProperty>> propertyChanges,
+    List<Change<OntologyConstraint>> constraintChanges
 ) {
     public enum ChangeType { ADDED, REMOVED, MODIFIED }
     public record Change<T>(ChangeType type, T before, T after) {}
