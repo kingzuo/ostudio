@@ -55,12 +55,11 @@ test.describe('Ontology CRUD workflow', () => {
 
     // Select the class and remove it through the inspector.
     await page.locator('.element-row').filter({ hasText: className }).click();
-    await page.getByRole('button', { name: '删除类' }).click();
     const deleteClassResponse = page.waitForResponse(response =>
       response.url().includes(`/api/ontologies/${createdOntology.id}/model`) &&
       response.request().method() === 'PUT'
     );
-    // The click starts the asynchronous save; wait for the model update.
+    await page.getByRole('button', { name: '删除类' }).click();
     const deleteSave = await deleteClassResponse;
     expect(deleteSave.ok()).toBeTruthy();
     await expect(page.locator('.element-list')).not.toContainText(className);
