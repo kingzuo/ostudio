@@ -210,6 +210,10 @@ async function saveModel(): Promise<boolean> {
   finally { busy.value = false }
 }
 function parseList(value: string | number): string[] { return String(value).split(',').map(item => item.trim()).filter(Boolean) }
+function updateSelectedClassSynonyms(value: string | number) { if (selectedClass.value) selectedClass.value.synonyms = parseList(value) }
+function updateSelectedClassExamples(value: string | number) { if (selectedClass.value) selectedClass.value.examples = parseList(value) }
+function updateSelectedPropertySynonyms(value: string | number) { if (selectedProperty.value) selectedProperty.value.synonyms = parseList(value) }
+function updateSelectedPropertyExamples(value: string | number) { if (selectedProperty.value) selectedProperty.value.examples = parseList(value) }
 function openClassDialog() { draftClass.value = { label: '', comment: '', localName: '' }; dialog.value = 'class' }
 function addClass() {
   const local = draftClass.value.localName.trim() || draftClass.value.label.trim().replace(/\s+/g, '')
@@ -322,7 +326,11 @@ function createRelationFromConnection(connection: Connection) {
     domainUri: source.uri,
     rangeUri: target.uri,
     characteristics: [],
-    inverseOfUri: null
+    inverseOfUri: null,
+    definition: '',
+    synonyms: [],
+    scope: '',
+    examples: []
   }
   model.value.properties.push(relation)
   selected.value = { type: 'property', id: relation.id }
@@ -628,9 +636,9 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
             </el-form-item>
             <el-form-item :label="t('comment')"><el-input v-model="selectedClass.comment" type="textarea" :rows="2" /></el-form-item>
             <el-form-item :label="t('definition')"><el-input v-model="selectedClass.definition" type="textarea" :rows="3" /></el-form-item>
-            <el-form-item :label="t('synonyms')"><el-input :model-value="selectedClass.synonyms.join(', ')" :placeholder="t('commaSeparated')" @update:model-value="value => selectedClass.synonyms = parseList(value)" /></el-form-item>
+            <el-form-item :label="t('synonyms')"><el-input :model-value="selectedClass.synonyms.join(', ')" :placeholder="t('commaSeparated')" @update:model-value="updateSelectedClassSynonyms" /></el-form-item>
             <el-form-item :label="t('scope')"><el-input v-model="selectedClass.scope" type="textarea" :rows="2" /></el-form-item>
-            <el-form-item :label="t('examples')"><el-input :model-value="selectedClass.examples.join(', ')" :placeholder="t('commaSeparated')" @update:model-value="value => selectedClass.examples = parseList(value)" /></el-form-item>
+            <el-form-item :label="t('examples')"><el-input :model-value="selectedClass.examples.join(', ')" :placeholder="t('commaSeparated')" @update:model-value="updateSelectedClassExamples" /></el-form-item>
           </el-form>
           <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" type="primary" class="full-width" :loading="busy" @click="saveModel">{{ t('saveClass') }}</el-button>
           <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" class="full-width danger-button" @click="removeSelected">{{ t('deleteClass') }}</el-button>
@@ -643,9 +651,9 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
             <el-form-item label="URI"><el-input v-model="selectedProperty.uri" /></el-form-item>
             <el-form-item :label="t('comment')"><el-input v-model="selectedProperty.comment" type="textarea" :rows="2" /></el-form-item>
             <el-form-item :label="t('definition')"><el-input v-model="selectedProperty.definition" type="textarea" :rows="3" /></el-form-item>
-            <el-form-item :label="t('synonyms')"><el-input :model-value="selectedProperty.synonyms.join(', ')" :placeholder="t('commaSeparated')" @update:model-value="value => selectedProperty.synonyms = parseList(value)" /></el-form-item>
+            <el-form-item :label="t('synonyms')"><el-input :model-value="selectedProperty.synonyms.join(', ')" :placeholder="t('commaSeparated')" @update:model-value="updateSelectedPropertySynonyms" /></el-form-item>
             <el-form-item :label="t('scope')"><el-input v-model="selectedProperty.scope" type="textarea" :rows="2" /></el-form-item>
-            <el-form-item :label="t('examples')"><el-input :model-value="selectedProperty.examples.join(', ')" :placeholder="t('commaSeparated')" @update:model-value="value => selectedProperty.examples = parseList(value)" /></el-form-item>
+            <el-form-item :label="t('examples')"><el-input :model-value="selectedProperty.examples.join(', ')" :placeholder="t('commaSeparated')" @update:model-value="updateSelectedPropertyExamples" /></el-form-item>
             <el-form-item :label="t('domainClass')"><el-select v-model="selectedProperty.domainUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select></el-form-item>
             <el-form-item :label="t('range')"><el-select v-if="selectedProperty.kind === 'OBJECT'" v-model="selectedProperty.rangeUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select><el-select v-else v-model="selectedProperty.rangeUri" class="full-width"><el-option v-for="d in ['string','integer','decimal','boolean','date','dateTime']" :key="d" :label="'xsd:' + d" :value="'http://www.w3.org/2001/XMLSchema#' + d" /></el-select></el-form-item>
             <el-form-item :label="t('characteristics')">
