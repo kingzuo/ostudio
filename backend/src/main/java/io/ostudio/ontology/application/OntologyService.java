@@ -9,6 +9,7 @@ import io.ostudio.ontology.engine.OntologyGraphStorePort;
 import io.ostudio.ontology.engine.OntologyValidationPort;
 import io.ostudio.ontology.engine.ShaclValidationResult;
 import io.ostudio.ontology.engine.UomConstraintShaclAdapter;
+import io.ostudio.ontology.persistence.OntologyDependencyRepository;
 import io.ostudio.ontology.persistence.OntologyWorkspaceEntity;
 import io.ostudio.ontology.persistence.OntologyWorkspaceRepository;
 import java.util.List;
