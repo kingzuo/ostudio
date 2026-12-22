@@ -14,7 +14,7 @@ public class OntologyReasoningService {
         this.ontologyService = ontologyService;
         this.reasoningPort = reasoningPort;
     }
-    public ReasoningResult reasonRdfs(UUID ontologyId) {
-        return reasoningPort.reasonRdfs(ontologyService.exportTurtle(ontologyId));
+    public ReasoningResult reasonRdfs(UUID ontologyId, String dataTurtle) {
+        return reasoningPort.reasonRdfs(ontologyService.exportTurtle(ontologyId), dataTurtle);
     }
 }

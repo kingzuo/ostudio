@@ -43,6 +43,7 @@ const shapesTurtle = ref('')
 const dataTurtle = ref('')
 const validationResult = ref<{ conforms: boolean; reportTurtle: string } | null>(null)
 const reasoningDialog = ref(false)
+const reasoningDataTurtle = ref('')
 const reasoningResult = ref<ReasoningResult | null>(null)
 const versionDialog = ref(false)
 const auditDialog = ref(false)
@@ -402,8 +403,7 @@ async function runRdfsReasoning() {
   if (!activeOntologyId.value) return
   busy.value = true; errorMessage.value = ''; reasoningResult.value = null
   try {
-    reasoningResult.value = await request<ReasoningResult>('/api/ontologies/' + activeOntologyId.value + '/reasoning/rdfs', { method: 'POST' })
-    reasoningDialog.value = true
+    reasoningResult.value = await request<ReasoningResult>('/api/ontologies/' + activeOntologyId.value + '/reasoning/rdfs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dataTurtle: reasoningDataTurtle.value }) })
   } catch (e) { setError(e instanceof Error ? e.message : t('reasoningFailed')) }
   finally { busy.value = false }
 }
@@ -452,7 +452,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <el-button :disabled="!activeOntologyId" @click="openAuditDialog">{{ t('auditTimeline') }}</el-button>
         <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" :disabled="!activeOntologyId" :loading="busy" @click="saveModel">{{ t('saveModel') }}</el-button>
         <input id="turtle-import" type="file" accept=".ttl,.turtle,text/turtle" hidden @change="importTurtle" />
-        <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" :disabled="!activeOntologyId" @click="chooseImport">{{ t('importTurtle') }}</el-button><el-button v-if="['ADMIN','MODELER','REVIEWER'].includes(currentRole)" :disabled="!activeOntologyId" @click="validationDialog = true">{{ t('validateData') }}</el-button><el-button :disabled="!activeOntologyId" :loading="busy" @click="runRdfsReasoning">{{ t('runReasoning') }}</el-button>
+        <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" :disabled="!activeOntologyId" @click="chooseImport">{{ t('importTurtle') }}</el-button><el-button v-if="['ADMIN','MODELER','REVIEWER'].includes(currentRole)" :disabled="!activeOntologyId" @click="validationDialog = true">{{ t('validateData') }}</el-button><el-button :disabled="!activeOntologyId" :loading="busy" @click="reasoningDialog = true">{{ t('runReasoning') }}</el-button>
         <el-button type="primary" :disabled="!activeOntologyId" @click="exportTurtle">{{ t('exportTurtle') }}</el-button>
       </div>
     </header>
@@ -589,6 +589,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <template #footer><el-button @click="versionDialog = false">{{ t('close') }}</el-button></template>
     </el-dialog>
     <el-dialog v-model="reasoningDialog" :title="t('rdfsReasoning')" width="900px">
+      <el-form label-position="top"><el-form-item :label="t('reasoningDataGraph')"><el-input v-model="reasoningDataTurtle" type="textarea" :rows="7" :placeholder="t('reasoningDataGraphHint')" /></el-form-item></el-form>
       <div v-if="reasoningResult" class="reasoning-summary">
         <el-tag effect="plain">{{ t('assertedFacts') }}: {{ reasoningResult.assertedStatementCount }}</el-tag>
         <el-tag type="success" effect="plain">{{ t('inferredFacts') }}: {{ reasoningResult.inferredStatementCount }}</el-tag>
@@ -600,7 +601,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <el-table-column prop="objectType" :label="t('objectType')" width="110" />
       </el-table>
       <el-empty v-if="reasoningResult && !reasoningResult.inferredStatementCount" :description="t('noInferredFacts')" />
-      <template #footer><el-button @click="reasoningDialog = false">{{ t('close') }}</el-button></template>
+      <template #footer><el-button @click="reasoningDialog = false">{{ t('close') }}</el-button><el-button type="primary" :disabled="!reasoningDataTurtle.trim()" :loading="busy" @click="runRdfsReasoning">{{ t('runReasoning') }}</el-button></template>
     </el-dialog>
     <el-dialog v-model="validationDialog" :title="t('validateData')" width="760px">
       <el-form label-position="top">

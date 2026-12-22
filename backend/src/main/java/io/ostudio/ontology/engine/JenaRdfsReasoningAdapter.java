@@ -20,12 +20,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class JenaRdfsReasoningAdapter implements OntologyReasoningPort {
     @Override
-    public ReasoningResult reasonRdfs(String assertedTurtle) {
-        if (assertedTurtle == null || assertedTurtle.isBlank()) throw new IllegalArgumentException("Turtle graph must not be blank");
+    public ReasoningResult reasonRdfs(String schemaTurtle, String dataTurtle) {
+        if (schemaTurtle == null || schemaTurtle.isBlank()) throw new IllegalArgumentException("Ontology schema must not be blank");
+        if (dataTurtle == null || dataTurtle.isBlank()) throw new IllegalArgumentException("Instance data graph must not be blank");
         Model asserted = ModelFactory.createDefaultModel();
         InfModel inferred = null;
         try {
-            RDFDataMgr.read(asserted, new ByteArrayInputStream(assertedTurtle.getBytes(StandardCharsets.UTF_8)), Lang.TURTLE);
+            RDFDataMgr.read(asserted, new ByteArrayInputStream(schemaTurtle.getBytes(StandardCharsets.UTF_8)), Lang.TURTLE);
+            RDFDataMgr.read(asserted, new ByteArrayInputStream(dataTurtle.getBytes(StandardCharsets.UTF_8)), Lang.TURTLE);
             inferred = ModelFactory.createInfModel(ReasonerRegistry.getRDFSReasoner(), asserted);
             inferred.prepare();
             List<ReasonedStatement> derived = new ArrayList<>();

@@ -21,6 +21,7 @@ public class OntologyController {
  public OntologyController(OntologyService service,OntologyVersionService versionService,OntologyReasoningService reasoningService){this.service=service;this.versionService=versionService;this.reasoningService=reasoningService;}
  public record CreateOntologyRequest(@NotBlank String name,@NotBlank String namespace,String description){}
  public record ValidateRequest(@NotBlank String shapesTurtle,@NotBlank String dataTurtle){}
+ public record ReasoningRequest(@NotBlank String dataTurtle){}
  public record PublishVersionRequest(@NotBlank String label){}
  public record ReviewRequest(boolean approved,String comment){}
  @GetMapping public List<OntologyDefinition> list(){return service.list();}
@@ -29,7 +30,7 @@ public class OntologyController {
  @GetMapping("/{id}/model") public OntologyModel getModel(@PathVariable UUID id){return service.getModel(id);}
  @PutMapping(value="/{id}/model",consumes=MediaType.APPLICATION_JSON_VALUE) public OntologyModel replaceModel(@PathVariable UUID id,@RequestBody OntologyModel model){return service.replaceModel(id,model);}
  @GetMapping(value="/{id}/export",produces="text/turtle") public String export(@PathVariable UUID id){return service.exportTurtle(id);}
- @PostMapping(value="/{id}/reasoning/rdfs") public ReasoningResult reasonRdfs(@PathVariable UUID id){return reasoningService.reasonRdfs(id);}
+ @PostMapping(value="/{id}/reasoning/rdfs",consumes=MediaType.APPLICATION_JSON_VALUE) public ReasoningResult reasonRdfs(@PathVariable UUID id,@Valid @RequestBody ReasoningRequest request){return reasoningService.reasonRdfs(id,request.dataTurtle());}
  @PostMapping(value="/{id}/import",consumes="text/turtle") public OntologyModel importTurtle(@PathVariable UUID id,@RequestBody String turtle){return service.importTurtle(id,turtle);}
  @PostMapping(value="/{id}/validate",consumes=MediaType.APPLICATION_JSON_VALUE) public io.ostudio.ontology.engine.ShaclValidationResult validate(@PathVariable UUID id,@Valid @RequestBody ValidateRequest request){return service.validate(id,request.shapesTurtle(),request.dataTurtle());}
  @GetMapping("/{id}/workflow") public OntologyWorkflowStatus workflow(@PathVariable UUID id){return versionService.workflowStatus(id);}
