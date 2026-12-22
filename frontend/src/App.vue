@@ -43,6 +43,7 @@ const busy = ref(false)
 const errorMessage = ref('')
 const selected = ref<{ type: 'class' | 'property'; id: string } | null>(null)
 const dialog = ref<'class' | 'property' | null>(null)
+const dialogVisible = ref(false)
 const validationDialog = ref(false)
 const constraintDialog = ref(false)
 const draftConstraint = ref({ label: '', localName: '', kind: 'REQUIRED' as ConstraintKind, severity: 'VIOLATION' as 'INFO' | 'WARNING' | 'VIOLATION', parameter: '', message: '' })
@@ -257,33 +258,40 @@ async function removeConstraint(id: string) {
   model.value.constraints = previous.filter(item => item.id !== id)
   if (!await saveModel()) model.value.constraints = previous
 }
-function openClassDialog() { draftClass.value = { label: '', comment: '', localName: '' }; dialog.value = 'class' }
-function addClass() {
-  const local = draftClass.value.localName.trim() || draftClass.value.label.trim().replace(/\s+/g, '')
-  if (!draftClass.value.label.trim() || !local) return
+function openClassDialog() { draftClass.value = { label: '', comment: '', localName: '' }; dialog.value = 'class'; dialogVisible.value = true }
+async function addClass() {
+  const label = draftClass.value.label.trim()
+  const local = draftClass.value.localName.trim() || label.replace(/\s+/g, '')
+  if (!label || !local) { setError(`${t('classLabel')} is required`); return }
   const uri = makeUri(local)
   if (model.value.classes.some(c => c.uri === uri)) { setError(t('classUriExists')); return }
-  model.value.classes.push({ id: newId(), uri, label: draftClass.value.label.trim(), comment: draftClass.value.comment, superClassUri: null, definition: '', synonyms: [], scope: '', examples: [] })
-  selected.value = { type: 'class', id: model.value.classes.at(-1)!.id }
-  dialog.value = null
-  void saveModel()
+  const previousClasses = model.value.classes
+  const previousSelected = selected.value
+  const item: OntologyClass = { id: newId(), uri, label, comment: draftClass.value.comment, superClassUri: null, definition: '', synonyms: [], scope: '', examples: [] }
+  model.value = { ...model.value, classes: [...previousClasses, item] }
+  selected.value = { type: 'class', id: item.id }
+  if (await saveModel()) { dialogVisible.value = false; dialog.value = null }
+  else { model.value = { ...model.value, classes: previousClasses }; selected.value = previousSelected }
 }
 function openPropertyDialog() {
   if (model.value.classes.length < 1) { setError(t('createClassFirst')); return }
   draftProperty.value = { label: '', comment: '', localName: '', kind: 'OBJECT', domainUri: model.value.classes[0].uri, rangeUri: model.value.classes[Math.min(1, model.value.classes.length - 1)].uri }
   dialog.value = 'property'
+  dialogVisible.value = true
 }
-function addProperty() {
+async function addProperty() {
   const local = draftProperty.value.localName.trim() || draftProperty.value.label.trim().replace(/\s+/g, '')
-  if (!draftProperty.value.label.trim() || !local || !draftProperty.value.domainUri || !draftProperty.value.rangeUri) return
+  if (!draftProperty.value.label.trim() || !local || !draftProperty.value.domainUri || !draftProperty.value.rangeUri) { setError('Please complete all required property fields'); return }
   if (draftProperty.value.kind === 'OBJECT' && draftProperty.value.domainUri === draftProperty.value.rangeUri) { setError(t('differentDomainRange')); return }
   const uri = makeUri(local)
   if (model.value.properties.some(p => p.uri === uri)) { setError(t('propertyUriExists')); return }
   const item: OntologyProperty = { id: newId(), uri, label: draftProperty.value.label.trim(), comment: draftProperty.value.comment, kind: draftProperty.value.kind, domainUri: draftProperty.value.domainUri, rangeUri: draftProperty.value.rangeUri, characteristics: [], inverseOfUri: null, definition: '', synonyms: [], scope: '', examples: [] }
-  model.value.properties.push(item)
+  const previousProperties = model.value.properties
+  const previousSelected = selected.value
+  model.value = { ...model.value, properties: [...previousProperties, item] }
   selected.value = { type: 'property', id: item.id }
-  dialog.value = null
-  void saveModel()
+  if (await saveModel()) { dialogVisible.value = false; dialog.value = null }
+  else { model.value = { ...model.value, properties: previousProperties }; selected.value = previousSelected }
 }
 function selectNode(event: NodeMouseEvent) { selected.value = { type: 'class', id: event.node.id } }
 function selectEdge(event: { edge: Edge }) {
@@ -931,7 +939,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <el-alert v-if="authError" :title="authError" type="error" :closable="false" />
       <template #footer><el-button type="primary" :loading="busy" :disabled="!loginUsername.trim() || !loginPassword" @click="authenticate">{{ t('login') }}</el-button></template>
     </el-dialog>
-    <el-dialog v-model="dialog" :title="dialog === 'class' ? t('addClass') : t('addProperty')" width="480px">
+    <el-dialog v-model="dialogVisible" :title="dialog === 'class' ? t('addClass') : t('addProperty')" width="480px">
       <el-form v-if="dialog === 'class'" label-position="top">
         <el-form-item :label="t('classLabel')" required><el-input v-model="draftClass.label" :placeholder="t('equipmentExample')" /></el-form-item>
         <el-form-item :label="t('uriLocalName')"><el-input v-model="draftClass.localName" :placeholder="t('equipmentOptional')" /></el-form-item>
@@ -945,7 +953,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <el-form-item :label="t('range')"><el-select v-if="draftProperty.kind === 'OBJECT'" v-model="draftProperty.rangeUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select><el-select v-else v-model="draftProperty.rangeUri" class="full-width"><el-option v-for="d in ['string','integer','decimal','boolean','date','dateTime']" :key="d" :label="'xsd:' + d" :value="'http://www.w3.org/2001/XMLSchema#' + d" /></el-select></el-form-item>
         <el-form-item :label="t('comment')"><el-input v-model="draftProperty.comment" type="textarea" /></el-form-item>
       </el-form>
-      <template #footer><el-button @click="dialog = null">{{ t('cancel') }}</el-button><el-button type="primary" @click="dialog === 'class' ? addClass() : addProperty()">{{ t('create') }}</el-button></template>
+      <template #footer><el-button :disabled="busy" @click="dialogVisible = false; dialog = null">{{ t('cancel') }}</el-button><el-button type="primary" :loading="busy" :disabled="busy" @click="dialog === 'class' ? addClass() : addProperty()">{{ t('create') }}</el-button></template>
     </el-dialog>
   </div>
 </template>
