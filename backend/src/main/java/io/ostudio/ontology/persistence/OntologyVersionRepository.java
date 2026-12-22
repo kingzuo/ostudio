@@ -9,4 +9,5 @@ public interface OntologyVersionRepository extends JpaRepository<OntologyVersion
  List<OntologyVersionEntity> findByOntologyIdOrderByVersionNumberDesc(UUID ontologyId);
  Optional<OntologyVersionEntity> findByIdAndOntologyId(UUID id,UUID ontologyId);
  Optional<OntologyVersionEntity> findTopByOntologyIdOrderByVersionNumberDesc(UUID ontologyId);
+ void deleteAllByOntologyId(UUID ontologyId);
 }
