@@ -74,6 +74,9 @@ public record OntologyModel(List<OntologyClass> classes, List<OntologyProperty> 
                 throw new IllegalArgumentException("Constraint target class must match the target property domain: " + constraint.uri());
             if (constraint.kind() == ConstraintKind.CLASS && target.kind() != PropertyKind.OBJECT)
                 throw new IllegalArgumentException("CLASS constraint requires an object property: " + constraint.uri());
+            if (constraint.kind() == ConstraintKind.CLASS
+                    && !classesByUri.containsKey(constraint.parameters().get("classUri")))
+                throw new IllegalArgumentException("CLASS constraint must reference a class in this UOM: " + constraint.uri());
             if (constraint.kind() == ConstraintKind.DATATYPE && target.kind() != PropertyKind.DATATYPE)
                 throw new IllegalArgumentException("DATATYPE constraint requires a datatype property: " + constraint.uri());
         }
