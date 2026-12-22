@@ -54,6 +54,7 @@ const draftProperty = ref({ label: '', comment: '', localName: '', kind: 'OBJECT
 
 const selectedClass = computed(() => selected.value?.type === 'class' ? model.value.classes.find(c => c.id === selected.value?.id) ?? null : null)
 const selectedProperty = computed(() => selected.value?.type === 'property' ? model.value.properties.find(p => p.id === selected.value?.id) ?? null : null)
+const superClassCandidates = computed(() => model.value.classes.filter(c => c.id !== selected.value?.id))
 type CanvasPosition = { x: number; y: number }
 const canvasPositions = ref<Record<string, CanvasPosition>>({})
 const canvasStorageKey = (ontologyId: string) => `ostudio-canvas-layout:${ontologyId}`
@@ -482,7 +483,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
             <el-form-item label="URI"><el-input v-model="selectedClass.uri" /></el-form-item>
             <el-form-item :label="t('superClass')">
               <el-select :model-value="selectedClass.superClassUri ?? ''" class="full-width" clearable :placeholder="t('noSuperClass')" @change="setSuperClass">
-                <el-option v-for="c in model.classes.filter(item => item.id !== selectedClass.id)" :key="c.uri" :label="c.label" :value="c.uri" :disabled="isSubclassOf(c.uri, selectedClass.uri)" />
+                <el-option v-for="c in superClassCandidates" :key="c.uri" :label="c.label" :value="c.uri" :disabled="isSubclassOf(c.uri, selectedClass.uri)" />
               </el-select>
             </el-form-item>
             <el-form-item :label="t('comment')"><el-input v-model="selectedClass.comment" type="textarea" :rows="3" /></el-form-item>
