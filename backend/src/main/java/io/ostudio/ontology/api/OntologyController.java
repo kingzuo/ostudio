@@ -25,7 +25,8 @@ public class OntologyController {
  private final OntologyEnginePort ontologyEngine;
  public OntologyController(OntologyService service,OntologyVersionService versionService,OntologyDependencyService dependencyService,OntologyReasoningService reasoningService,OntologyEnginePort ontologyEngine){this.service=service;this.versionService=versionService;this.dependencyService=dependencyService;this.reasoningService=reasoningService;this.ontologyEngine=ontologyEngine;}
  public record CreateOntologyRequest(@NotBlank String name,@NotBlank String namespace,String description){}
- public record ValidateRequest(@NotBlank String shapesTurtle,@NotBlank String dataTurtle){}\n public record ValidateUomRequest(@NotBlank String dataTurtle){}
+ public record ValidateRequest(@NotBlank String shapesTurtle,@NotBlank String dataTurtle){}
+ public record ValidateUomRequest(@NotBlank String dataTurtle){}
  public record ReasoningRequest(@NotBlank String dataTurtle){}
  public record PublishVersionRequest(@NotBlank String label){}
  public record ReviewRequest(boolean approved,String comment){}
@@ -37,7 +38,8 @@ public class OntologyController {
  @GetMapping(value="/{id}/export",produces="text/turtle") public String export(@PathVariable UUID id){return service.exportTurtle(id);}
  @PostMapping(value="/{id}/reasoning/rdfs",consumes=MediaType.APPLICATION_JSON_VALUE) public ReasoningResult reasonRdfs(@PathVariable UUID id,@Valid @RequestBody ReasoningRequest request){return reasoningService.reasonRdfs(id,request.dataTurtle());}
  @PostMapping(value="/{id}/import",consumes="text/turtle") public OntologyModel importTurtle(@PathVariable UUID id,@RequestBody String turtle){return service.importTurtle(id,turtle);}
- @PostMapping(value="/{id}/validate",consumes=MediaType.APPLICATION_JSON_VALUE) public io.ostudio.ontology.engine.ShaclValidationResult validate(@PathVariable UUID id,@Valid @RequestBody ValidateRequest request){return service.validate(id,request.shapesTurtle(),request.dataTurtle());}\n @PostMapping(value="/{id}/validate-uom",consumes=MediaType.APPLICATION_JSON_VALUE) public io.ostudio.ontology.engine.ShaclValidationResult validateUom(@PathVariable UUID id,@Valid @RequestBody ValidateUomRequest request){return service.validateUomConstraints(id,request.dataTurtle());}
+ @PostMapping(value="/{id}/validate",consumes=MediaType.APPLICATION_JSON_VALUE) public io.ostudio.ontology.engine.ShaclValidationResult validate(@PathVariable UUID id,@Valid @RequestBody ValidateRequest request){return service.validate(id,request.shapesTurtle(),request.dataTurtle());}
+ @PostMapping(value="/{id}/validate-uom",consumes=MediaType.APPLICATION_JSON_VALUE) public io.ostudio.ontology.engine.ShaclValidationResult validateUom(@PathVariable UUID id,@Valid @RequestBody ValidateUomRequest request){return service.validateUomConstraints(id,request.dataTurtle());}
  @GetMapping(value="/{id}/constraints/shapes",produces="text/turtle") public String exportConstraintShapes(@PathVariable UUID id){return service.exportConstraintShapes(id);}
  @GetMapping("/{id}/workflow") public OntologyWorkflowStatus workflow(@PathVariable UUID id){return versionService.workflowStatus(id);}
  @PostMapping("/{id}/workflow/submit") public OntologyWorkflowStatus submit(@PathVariable UUID id,Authentication auth){return versionService.submitForReview(id,auth.getName());}
