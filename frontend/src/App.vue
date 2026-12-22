@@ -211,7 +211,7 @@ function createRelationFromConnection(connection: Connection) {
   const label = window.prompt(t('relationLabelPrompt'), suggested)
   if (label === null || !label.trim()) return
 
-  const baseLocalName = label.trim().replace(/\\s+/g, '')
+  const baseLocalName = label.trim().replace(/\s+/g, '')
   let local = baseLocalName
   let suffix = 2
   while (model.value.properties.some(item => item.uri === makeUri(local))) {
