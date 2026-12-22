@@ -304,7 +304,7 @@ function removeSelected() {
   if (!selected.value) return
   if (selected.value.type === 'class') {
     const cls = model.value.classes.find(c => c.id === selected.value!.id)
-    if (cls && model.value.properties.some(p => p.domainUri === cls.uri || (p.kind === 'OBJECT' && p.rangeUri === cls.uri))) { setError(t('classInUse')); return }
+    if (cls && (model.value.properties.some(p => p.domainUri === cls.uri || (p.kind === 'OBJECT' && p.rangeUri === cls.uri)) || model.value.classes.some(child => child.id !== cls.id && child.superClassUri === cls.uri))) { setError(t('classInUse')); return }
     model.value.classes = model.value.classes.filter(c => c.id !== selected.value!.id)
   } else model.value.properties = model.value.properties.filter(p => p.id !== selected.value!.id)
   selected.value = null
