@@ -1,18 +1,25 @@
 # OStudio
 
-**Enterprise Ontology Studio** — an enterprise-oriented ontology modeling workbench.
+**Enterprise Ontology Studio** — an enterprise-oriented ontology modeling and governance workbench.
 
-OStudio provides a visual workspace for defining business concepts, properties and semantic relationships, with RDF/OWL serialization powered by Apache Jena.
+OStudio provides a bilingual visual workspace for defining business concepts, properties and semantic relationships, with RDF/OWL serialization powered by Apache Jena.
 
-## Current status
+## Current capabilities
 
-This repository is at the project bootstrap stage. The first milestone establishes the modular-monolith structure and a minimal runnable backend/frontend foundation. Persistence, SHACL validation, versioning and full visual editing are planned follow-up increments.
+- Chinese / English workbench with persistent language preference.
+- UOM-based ontology class and property editing.
+- Turtle import and export through the Jena adapter.
+- SHACL validation kept separate from OWL semantic modeling.
+- PostgreSQL persistence for ontology metadata and editable UOM drafts.
+- Apache Jena TDB2 named graphs for persisted RDF/OWL projections.
+- Startup reconciliation that rebuilds TDB2 graphs from PostgreSQL drafts.
 
 ## Technology baseline
 
-- Backend: Java 21, Spring Boot 3.4.x, Apache Jena 5.4.x
-- Frontend: Vue 3, TypeScript, Vite, Element Plus, Vue Flow
-- Infrastructure: PostgreSQL 16 (platform metadata), Apache Jena TDB2 (RDF persistence; integration pending)
+- Backend: Java 21, Spring Boot 3.4.x, Spring Data JPA, Flyway, Apache Jena 5.4.x.
+- Frontend: Vue 3, TypeScript, Vite, Element Plus, Vue Flow.
+- Metadata and draft store: PostgreSQL 16.
+- Semantic graph store: Apache Jena TDB2.
 
 ## Quick start
 
@@ -21,18 +28,30 @@ This repository is at the project bootstrap stage. The first milestone establish
 - JDK 21+
 - Maven 3.9+
 - Node.js 20+
-- Docker Compose (optional; for PostgreSQL)
+- Docker Compose
 
-### Backend
+### Start PostgreSQL
+
+From the repository root:
+
+```bash
+docker compose up -d postgres
+```
+
+The development defaults are database `ostudio`, user `ostudio`, password `ostudio_dev`. Override `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` for other environments.
+
+### Start backend
 
 ```bash
 cd backend
 mvn spring-boot:run
 ```
 
+Flyway applies database migrations on startup. The backend uses `./data/tdb2` for its local TDB2 store by default; override with `TDB2_LOCATION`. Local data is ignored by Git.
+
 Backend health endpoint: http://localhost:8080/api/health
 
-### Frontend
+### Start frontend
 
 ```bash
 cd frontend
@@ -42,21 +61,19 @@ npm run dev
 
 Frontend: http://localhost:5173
 
-## Repository layout
+## Persistence model
 
-```text
-backend/    Spring Boot API and ontology domain
-frontend/   Vue 3 modeling workspace
-docs/       Architecture and development notes
-```
+PostgreSQL is the source of truth for ontology workspace metadata and editable UOM drafts. TDB2 stores the named RDF graph generated from each draft. The two stores do not participate in a distributed transaction: PostgreSQL commits first, TDB2 is synchronized as a projection, and startup reconciliation retries projection generation from PostgreSQL. See [Persistence Design](docs/PERSISTENCE.md).
 
 ## Architecture principles
 
 1. Keep the Unified Ontology Model (UOM) independent from Apache Jena APIs.
-2. Access semantic capabilities through an engine port and adapter.
-3. Separate OWL semantic definitions from SHACL data validation.
+2. Access semantic capabilities through engine and graph-store ports.
+3. Separate OWL semantic definitions from SHACL data constraints.
 4. Treat drafts as editable state and published versions as immutable snapshots.
-5. Keep this as a modular monolith until real operational boundaries justify services.
+5. Database schema relationships and ontology relationships are distinct; a foreign key is not automatically a business meaning.
+6. AI-generated ontology changes are proposals and require validation and human approval.
+7. Keep a modular monolith until real operational boundaries justify services.
 
 See [Architecture](docs/ARCHITECTURE.md) for details.
 

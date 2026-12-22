@@ -3,27 +3,33 @@
 OStudio is an enterprise ontology authoring and governance workbench, not a thin UI wrapper around Apache Jena.
 
 ## Modules
-- Workbench UI: canvas, inspector and project navigation.
-- Ontology application: use cases, validation orchestration and export.
+- Workbench UI: bilingual canvas, inspector and project navigation.
+- Ontology application: use cases, validation orchestration, persistence coordination and export.
 - UOM domain: engine-independent classes, properties, relationships and identifiers.
 - Ontology engine port: semantic operations required by the application.
-- Jena adapter: RDF/OWL serialization, parsing, query and future reasoning.
-- Governance (planned): immutable versions, review, publication and permissions.
-- Persistence (planned): PostgreSQL for platform metadata; TDB2 for RDF datasets.
+- Jena adapter: RDF/OWL serialization and parsing.
+- Graph store port: persistent named-graph operations independent of the TDB2 implementation.
+- PostgreSQL persistence: workspace metadata and editable UOM drafts.
+- TDB2 adapter: generated RDF/OWL named graphs.
+- Governance (next): immutable versions, review, publication and permissions.
 
 ## Decisions
 1. UOM is the canonical editing model. UI and application services must not expose Jena classes.
-2. Jena is an adapter behind OntologyEnginePort.
+2. Jena is an adapter behind OntologyEnginePort; graph persistence is behind OntologyGraphStorePort.
 3. OWL/RDFS describe semantic meaning. SHACL validates data shapes. Do not conflate them.
-4. Draft state is mutable. A published version is an immutable snapshot with provenance.
-5. Database schema relationships and ontology relationships are distinct; a foreign key is not automatically a business meaning.
-6. AI-generated ontology changes are proposals and require validation and human approval.
-7. Start as a modular monolith. Extract services only when justified.
+4. PostgreSQL is the source of truth for editable workspaces and UOM JSON snapshots.
+5. TDB2 stores a derived named graph per ontology. Graph URIs use `urn:ostudio:ontology:{ontologyId}`.
+6. PostgreSQL and TDB2 do not share a distributed transaction. PostgreSQL commits first; TDB2 is a rebuildable projection synchronized after writes and reconciled at application startup.
+7. Draft state is mutable. A published version must be an immutable snapshot with provenance; publication is not yet implemented.
+8. Database schema relationships and ontology relationships are distinct; a foreign key is not automatically a business meaning.
+9. AI-generated ontology changes are proposals and require validation and human approval.
+10. Start as a modular monolith. Extract services only when justified.
 
 ## Delivery sequence
 1. Executable skeleton.
 2. UOM CRUD and Jena Turtle export/import.
 3. Vue Flow editor and model inspector.
 4. SHACL validation.
-5. PostgreSQL/TDB2 persistence and immutable versions.
-6. Schema import, mappings, governance and AI-assisted proposals.
+5. PostgreSQL metadata/draft persistence and TDB2 RDF graph persistence.
+6. Immutable version snapshots and publication workflow.
+7. Schema import, mappings, governance and AI-assisted proposals.

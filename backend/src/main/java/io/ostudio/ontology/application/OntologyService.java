@@ -1,24 +1,73 @@
 package io.ostudio.ontology.application;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.ostudio.ontology.domain.*;
 import io.ostudio.ontology.engine.OntologyEnginePort;
+import io.ostudio.ontology.engine.OntologyGraphStorePort;
+import io.ostudio.ontology.engine.OntologyValidationPort;
+import io.ostudio.ontology.engine.ShaclValidationResult;
+import io.ostudio.ontology.persistence.OntologyWorkspaceEntity;
+import io.ostudio.ontology.persistence.OntologyWorkspaceRepository;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
-@Service public class OntologyService {
- private final ConcurrentHashMap<UUID,OntologyDefinition> store=new ConcurrentHashMap<>();
- private final ConcurrentHashMap<UUID,OntologyModel> models=new ConcurrentHashMap<>();
+@Service
+public class OntologyService {
+ private static final Logger log=LoggerFactory.getLogger(OntologyService.class);
+ private final OntologyWorkspaceRepository repository;
+ private final ObjectMapper objectMapper;
  private final OntologyEnginePort engine;
- private final io.ostudio.ontology.engine.OntologyValidationPort validator;
- public OntologyService(OntologyEnginePort engine,io.ostudio.ontology.engine.OntologyValidationPort validator){this.engine=engine;this.validator=validator;}
- public OntologyDefinition create(String name,String namespace,String description){var item=new OntologyDefinition(UUID.randomUUID(),name,namespace,description);store.put(item.id(),item);models.put(item.id(),OntologyModel.empty());return item;}
- public List<OntologyDefinition> list(){return store.values().stream().toList();}
- public OntologyDefinition get(UUID id){var item=store.get(id);if(item==null)throw new OntologyNotFoundException(id);return item;}
- public OntologyModel getModel(UUID id){get(id);return models.getOrDefault(id,OntologyModel.empty());}
- public OntologyModel replaceModel(UUID id,OntologyModel model){get(id);models.put(id,model);return model;}
- public String exportTurtle(UUID id){return engine.exportTurtle(get(id),getModel(id));}
- public OntologyModel importTurtle(UUID id,String turtle){var parsed=engine.importTurtle(get(id),turtle);models.put(id,parsed);return parsed;}
- public io.ostudio.ontology.engine.ShaclValidationResult validate(UUID id,String shapesTurtle,String dataTurtle){get(id);return validator.validate(shapesTurtle,dataTurtle);}
+ private final OntologyValidationPort validator;
+ private final OntologyGraphStorePort graphStore;
+
+ public OntologyService(OntologyWorkspaceRepository repository,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyValidationPort validator,OntologyGraphStorePort graphStore){
+  this.repository=repository;this.objectMapper=objectMapper;this.engine=engine;this.validator=validator;this.graphStore=graphStore;
+ }
+ public OntologyDefinition create(String name,String namespace,String description){
+  var id=UUID.randomUUID();var model=OntologyModel.empty();
+  var saved=repository.saveAndFlush(new OntologyWorkspaceEntity(id,name,namespace,description,writeModel(model)));
+  syncSemanticGraph(saved,model);return toDefinition(saved);
+ }
+ public List<OntologyDefinition> list(){return repository.findAll(Sort.by(Sort.Direction.DESC,"updatedAt")).stream().map(this::toDefinition).toList();}
+ public OntologyDefinition get(UUID id){return toDefinition(find(id));}
+ public OntologyModel getModel(UUID id){return readModel(find(id));}
+ public OntologyModel replaceModel(UUID id,OntologyModel model){
+  var workspace=find(id);workspace.updateModelJson(writeModel(model));var saved=repository.saveAndFlush(workspace);syncSemanticGraph(saved,model);return model;
+ }
+ public String exportTurtle(UUID id){
+  var workspace=find(id);var model=readModel(workspace);String turtle=engine.exportTurtle(toDefinition(workspace),model);if(!syncSemanticGraph(workspace,model))return turtle;
+  try {String persisted=graphStore.readGraph(id);return persisted==null?turtle:persisted;}catch(RuntimeException ex){log.warn("Could not read TDB2 graph for ontology {}; returning generated RDF",id,ex);return turtle;}
+ }
+ public OntologyModel importTurtle(UUID id,String turtle){var workspace=find(id);var model=engine.importTurtle(toDefinition(workspace),turtle);workspace.updateModelJson(writeModel(model));var saved=repository.saveAndFlush(workspace);syncSemanticGraph(saved,model);return model;}
+ public ShaclValidationResult validate(UUID id,String shapesTurtle,String dataTurtle){find(id);return validator.validate(shapesTurtle,dataTurtle);}
+
+ /** Rebuilds TDB2 projections from the PostgreSQL source of truth after application startup. */
+ @EventListener(ApplicationReadyEvent.class)
+ public void rebuildSemanticGraphs(){
+  for(var workspace:repository.findAll()){
+   try {syncSemanticGraph(workspace,readModel(workspace));}
+   catch(RuntimeException ex){log.error("Failed to rebuild TDB2 graph for ontology {}",workspace.getId(),ex);}
+  }
+ }
+ private OntologyWorkspaceEntity find(UUID id){return repository.findById(id).orElseThrow(()->new OntologyNotFoundException(id));}
+ private OntologyDefinition toDefinition(OntologyWorkspaceEntity entity){return new OntologyDefinition(entity.getId(),entity.getName(),entity.getNamespace(),entity.getDescription());}
+ private OntologyModel readModel(OntologyWorkspaceEntity entity){
+  try{return objectMapper.readValue(entity.getModelJson(),OntologyModel.class);}
+  catch(JsonProcessingException ex){throw new IllegalStateException("Stored UOM JSON is invalid for ontology "+entity.getId(),ex);}
+ }
+ private String writeModel(OntologyModel model){
+  try{return objectMapper.writeValueAsString(model);}
+  catch(JsonProcessingException ex){throw new IllegalStateException("Could not serialize UOM model",ex);}
+ }
+ private boolean syncSemanticGraph(OntologyWorkspaceEntity workspace,OntologyModel model){
+  try{graphStore.replaceGraph(workspace.getId(),engine.exportTurtle(toDefinition(workspace),model));return true;}
+  catch(RuntimeException ex){log.error("PostgreSQL draft saved, but TDB2 projection sync failed for ontology {}. It will be retried on startup/export.",workspace.getId(),ex);return false;}
+ }
 }
