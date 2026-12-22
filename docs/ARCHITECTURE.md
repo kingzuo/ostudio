@@ -35,3 +35,8 @@ OStudio is an enterprise ontology authoring and governance workbench, not a thin
 6. Immutable version snapshots and publication API.
 7. Review, approval and actor provenance.
 8. Schema import, mappings, governance and AI-assisted proposals.
+
+
+## Multi-ontology dependencies
+
+Dependencies are platform governance metadata, separate from UOM. Edges point from the dependent source ontology to its upstream target. The initial relationship types are IMPORT and EXTEND; ambiguous INCLUDE semantics are deferred. PostgreSQL stores dependency edges, prevents self/duplicate edges, and serializes graph mutations while cycle detection runs. Publishing resolves each direct edge to an immutable target version and stores a dependency lock manifest plus Turtle checksum in the source version snapshot. RDF graph composition and recursive dependency closure are later increments. See [DEPENDENCY-MODEL.md](DEPENDENCY-MODEL.md).

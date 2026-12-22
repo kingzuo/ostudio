@@ -50,7 +50,7 @@ class PostgreSqlApplicationIntegrationTest {
     @Test
     void migrationsAuthenticationRbacUserLifecycleAndAuditWorkAgainstPostgres() throws Exception {
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success = true", Integer.class))
-            .isGreaterThanOrEqualTo(4);
+            .isGreaterThanOrEqualTo(5);
         TestRestTemplate unauthenticated = new TestRestTemplate();
         assertThat(unauthenticated.getForEntity(url("/api/auth/me"), String.class).getStatusCode())
             .isEqualTo(HttpStatus.UNAUTHORIZED);
@@ -87,6 +87,24 @@ class PostgreSqlApplicationIntegrationTest {
         assertThat(events.getBody()).contains("CREATE", "integration-admin");
         assertThat(admin().getForEntity(url("/api/ontologies/" + ontologyId + "/model"), String.class)
             .getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        ResponseEntity<String> secondOntology = admin().postForEntity(url("/api/ontologies"),
+            new HttpEntity<>(Map.of("name", "Dependency Target", "namespace", "urn:dependency-target:"), headers), String.class);
+        assertThat(secondOntology.getStatusCode()).isEqualTo(HttpStatus.OK);
+        String targetId = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
+            .readTree(secondOntology.getBody()).get("id").asText();
+        ResponseEntity<String> dependency = admin().postForEntity(url("/api/ontologies/" + ontologyId + "/dependencies"),
+            new HttpEntity<>(Map.of("targetOntologyId", targetId, "dependencyType", "IMPORT", "namespacePrefix", "target"), headers),
+            String.class);
+        assertThat(dependency.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(dependency.getBody()).contains("IMPORT", targetId, "Dependency Target");
+        ResponseEntity<String> dependencyGraph = admin().getForEntity(url("/api/ontologies/" + ontologyId + "/dependency-graph"), String.class);
+        assertThat(dependencyGraph.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(dependencyGraph.getBody()).contains(ontologyId, targetId);
+        ResponseEntity<String> cycle = admin().postForEntity(url("/api/ontologies/" + targetId + "/dependencies"),
+            new HttpEntity<>(Map.of("targetOntologyId", ontologyId, "dependencyType", "EXTEND"), headers), String.class);
+        assertThat(cycle.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(cycle.getBody()).contains("cycle");
 
         assertThrows(DataAccessException.class, () ->
             jdbc.update("UPDATE ontology_audit_event SET details = '{}' WHERE ontology_id = ?",

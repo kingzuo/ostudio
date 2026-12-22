@@ -18,7 +18,8 @@ public class OntologyVersionService {
  private final OntologyEnginePort engine;
  private final OntologyService ontologyService;
  private final AuditService audit;
- public OntologyVersionService(OntologyWorkspaceRepository workspaceRepository,OntologyVersionRepository versionRepository,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyService ontologyService,AuditService audit){this.workspaceRepository=workspaceRepository;this.versionRepository=versionRepository;this.objectMapper=objectMapper;this.engine=engine;this.ontologyService=ontologyService;this.audit=audit;}
+ private final OntologyDependencyService dependencyService;
+ public OntologyVersionService(OntologyWorkspaceRepository workspaceRepository,OntologyVersionRepository versionRepository,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyService ontologyService,AuditService audit,OntologyDependencyService dependencyService){this.workspaceRepository=workspaceRepository;this.versionRepository=versionRepository;this.objectMapper=objectMapper;this.engine=engine;this.ontologyService=ontologyService;this.audit=audit;this.dependencyService=dependencyService;}
  @Transactional
  public OntologyVersionSnapshot publish(UUID ontologyId,String label){
   var workspace=workspaceRepository.findByIdForUpdate(ontologyId).orElseThrow(()->new OntologyNotFoundException(ontologyId));
@@ -28,7 +29,8 @@ public class OntologyVersionService {
   OntologyDefinition definition=new OntologyDefinition(workspace.getId(),workspace.getName(),workspace.getNamespace(),workspace.getDescription());
   String turtle=engine.exportTurtle(definition,model);
   int nextNumber=versionRepository.findTopByOntologyIdOrderByVersionNumberDesc(ontologyId).map(v->v.getVersionNumber()+1).orElse(1);
-  var entity=new OntologyVersionEntity(UUID.randomUUID(),ontologyId,nextNumber,label.trim(),writeModel(model),turtle);
+  String dependencyManifest=dependencyService.resolveLockManifest(ontologyId);
+  var entity=new OntologyVersionEntity(UUID.randomUUID(),ontologyId,nextNumber,label.trim(),writeModel(model),turtle,dependencyManifest);
   var saved=versionRepository.saveAndFlush(entity);
   workspace.markPublished();workspaceRepository.saveAndFlush(workspace);
   audit.record(ontologyId,"PUBLISH","{\"versionNumber\":"+nextNumber+"}");
@@ -86,7 +88,7 @@ public class OntologyVersionService {
  }
  private void ensureWorkspace(UUID id){if(!workspaceRepository.existsById(id))throw new OntologyNotFoundException(id);}
  private OntologyVersionSummary toSummary(OntologyVersionEntity e){return new OntologyVersionSummary(e.getId(),e.getOntologyId(),e.getVersionNumber(),e.getLabel(),e.getCreatedAt());}
- private OntologyVersionSnapshot toSnapshot(OntologyVersionEntity e){return new OntologyVersionSnapshot(toSummary(e),readModel(e.getSnapshotJson()));}
+ private OntologyVersionSnapshot toSnapshot(OntologyVersionEntity e){return new OntologyVersionSnapshot(toSummary(e),readModel(e.getSnapshotJson()),e.getDependencyManifestJson());}
  private OntologyModel readModel(String json){try{return objectMapper.readValue(json,OntologyModel.class);}catch(JsonProcessingException ex){throw new IllegalStateException("Stored ontology version snapshot is invalid",ex);}}
  private String writeModel(OntologyModel model){try{return objectMapper.writeValueAsString(model);}catch(JsonProcessingException ex){throw new IllegalStateException("Could not serialize ontology version snapshot",ex);}}
 }

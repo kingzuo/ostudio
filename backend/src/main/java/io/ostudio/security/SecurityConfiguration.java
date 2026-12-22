@@ -15,10 +15,8 @@ import org.springframework.security.web.SecurityFilterChain;
 @EnableMethodSecurity
 public class SecurityConfiguration {
     @Bean PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(); }
-
     @Bean SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        return http
-            .csrf(csrf -> csrf.disable())
+        return http.csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/health").permitAll()
@@ -29,12 +27,14 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/api/ontologies/*/workflow/submit").hasAnyRole("ADMIN", "MODELER")
                 .requestMatchers(HttpMethod.POST, "/api/ontologies/*/versions/*/restore").hasAnyRole("ADMIN", "MODELER")
                 .requestMatchers(HttpMethod.POST, "/api/ontologies/*/versions").hasAnyRole("ADMIN", "MODELER")
+                .requestMatchers(HttpMethod.POST, "/api/ontologies/*/dependencies").hasAnyRole("ADMIN", "MODELER")
+                .requestMatchers(HttpMethod.PUT, "/api/ontologies/*/dependencies/*").hasAnyRole("ADMIN", "MODELER")
+                .requestMatchers(HttpMethod.DELETE, "/api/ontologies/*/dependencies/*").hasAnyRole("ADMIN", "MODELER")
                 .requestMatchers(HttpMethod.POST, "/api/ontologies").hasAnyRole("ADMIN", "MODELER")
                 .requestMatchers(HttpMethod.PUT, "/api/ontologies/*/model").hasAnyRole("ADMIN", "MODELER")
                 .requestMatchers(HttpMethod.POST, "/api/ontologies/*/import").hasAnyRole("ADMIN", "MODELER")
                 .requestMatchers(HttpMethod.POST, "/api/ontologies/*/validate").hasAnyRole("ADMIN", "MODELER", "REVIEWER")
                 .anyRequest().authenticated())
-            .httpBasic(Customizer.withDefaults())
-            .build();
+            .httpBasic(Customizer.withDefaults()).build();
     }
 }
