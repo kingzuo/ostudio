@@ -49,7 +49,7 @@ public class OntologyService {
  public void delete(UUID id){
   var workspace=find(id);
   if(dependencies.existsByTargetOntologyId(id))throw new IllegalStateException("This ontology is referenced by another ontology and cannot be deleted");
-  audit.record(id,"DELETE","{}");
+  audit.record(id,"DELETE","{\"ontologyId\":\""+id+"\",\"name\":\""+workspace.getName().replace("\\","\\\\").replace("\"","\\\"")+"\"}");
   dependencies.deleteAllBySourceOntologyId(id);
   versions.deleteAllByOntologyId(id);
   graphStore.removeGraph(id);
