@@ -78,18 +78,19 @@ Do not use `down -v` unless intentionally deleting all persistent database and T
 - Restrict SSH to trusted source IPs, rotate the initial server password, and prefer SSH keys.
 - Configure cloud firewall rules independently of the host firewall.
 
-
 ## GitHub Actions CI/CD
 
 The CI workflow builds and tests the backend and frontend, and also builds both production Docker images on every pull request and push to `main`. Images are validated but are not published to a registry; production builds happen on the target host.
 
 ### One-time server preparation
 
-1. Install Docker Engine, the Docker Compose v2 plugin, and Git on the Ubuntu/Debian host.
+1. Install Docker Engine, the Docker Compose v2 plugin, Git, and `curl` on the Ubuntu/Debian host.
 2. Create `/opt/ostudio/.env` from the repository's `.env.production.example`. Set unique values for `POSTGRES_PASSWORD` and `OSTUDIO_BOOTSTRAP_ADMIN_PASSWORD` (at least 12 characters). Keep this file on the server only and set permissions to `600`.
 3. Create a dedicated deployment account (recommended) with permission to run Docker and write to `/opt/ostudio`. Do not use root for routine CI deployments.
 4. Add a dedicated SSH public key to that account's `authorized_keys`. Restrict the key to this host/account and rotate it if exposed.
 5. Record the server's SSH host key through a trusted channel. Do not blindly trust an unauthenticated `ssh-keyscan` result.
+
+The deployment workflow initializes the Git repository inside `/opt/ostudio` when needed, while preserving the pre-created `.env`. The directory must be empty apart from `.env` on first initialization. Alternatively, you may clone the repository there yourself before the first deployment.
 
 ### GitHub repository configuration
 
@@ -108,7 +109,7 @@ The workflow uses strict SSH host-key checking. It never uses a password or disa
 - Run **Actions → Deploy production → Run workflow** to deploy intentionally.
 - To enable deployment automatically after successful changes reach `main`, add the repository Actions variable `DEPLOY_ENABLED=true`. Without this variable, pushes to `main` do not deploy automatically.
 - The workflow deploys the latest `origin/main` to `/opt/ostudio`, builds images on the host, starts the Compose stack, and checks `/api/health`.
-- The first run clones the public repository. The server-side `.env` is not tracked by Git and is preserved by subsequent updates.
+- The first run initializes the repository if needed; the server-side `.env` is not tracked by Git and is preserved by subsequent updates.
 - The workflow does not install Docker, create production secrets, configure the cloud firewall, or configure HTTPS. Complete those one-time tasks before triggering deployment.
 
 Never put SSH private keys, application passwords, or the server's `.env` in GitHub source files or workflow logs.
