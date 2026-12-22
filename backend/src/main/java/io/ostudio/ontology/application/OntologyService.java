@@ -54,7 +54,21 @@ public class OntologyService {
   try {String persisted=graphStore.readGraph(id);return persisted==null?turtle:persisted;}catch(RuntimeException ex){log.warn("Could not read TDB2 graph for ontology {}; returning generated RDF",id,ex);return turtle;}
  }
  @Transactional
- public OntologyModel importTurtle(UUID id,String turtle){var workspace=find(id);var model=engine.importTurtle(toDefinition(workspace),turtle);workspace.updateModelJson(writeModel(model));var saved=repository.saveAndFlush(workspace);syncSemanticGraph(saved,model);audit.record(id,"IMPORT","{}");return model;}
+ public OntologyModel importTurtle(UUID id,String turtle){
+  var workspace=find(id);
+  var imported=engine.importTurtle(toDefinition(workspace),turtle);
+  var existing=readModel(workspace);
+  var validConstraints=existing.constraints().stream().filter(constraint ->
+      imported.classes().stream().anyMatch(item -> item.uri().equals(constraint.targetClassUri()))
+      && imported.properties().stream().anyMatch(item -> item.uri().equals(constraint.targetPropertyUri())
+          && item.domainUri().equals(constraint.targetClassUri()))).toList();
+  var model=new OntologyModel(imported.classes(),imported.properties(),validConstraints);
+  workspace.updateModelJson(writeModel(model));
+  var saved=repository.saveAndFlush(workspace);
+  syncSemanticGraph(saved,model);
+  audit.record(id,"IMPORT","{}");
+  return model;
+ }
  public ShaclValidationResult validate(UUID id,String shapesTurtle,String dataTurtle){find(id);return validator.validate(shapesTurtle,dataTurtle);}
  public String exportConstraintShapes(UUID id){return constraintAdapter.toShapesTurtle(readModel(find(id)));}
  public ShaclValidationResult validateUomConstraints(UUID id,String dataTurtle){\n  OntologyModel model=readModel(find(id));\n  return validator.validate(constraintAdapter.toShapesTurtle(model),dataTurtle);\n }
