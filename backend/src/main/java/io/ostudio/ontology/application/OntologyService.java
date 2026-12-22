@@ -71,7 +71,10 @@ public class OntologyService {
  }
  public ShaclValidationResult validate(UUID id,String shapesTurtle,String dataTurtle){find(id);return validator.validate(shapesTurtle,dataTurtle);}
  public String exportConstraintShapes(UUID id){return constraintAdapter.toShapesTurtle(readModel(find(id)));}
- public ShaclValidationResult validateUomConstraints(UUID id,String dataTurtle){\n  OntologyModel model=readModel(find(id));\n  return validator.validate(constraintAdapter.toShapesTurtle(model),dataTurtle);\n }
+ public ShaclValidationResult validateUomConstraints(UUID id,String dataTurtle){
+  OntologyModel model=readModel(find(id));
+  return validator.validate(constraintAdapter.toShapesTurtle(model),dataTurtle);
+ }
 
  /** Rebuilds TDB2 projections from the PostgreSQL source of truth after application startup. */
  @EventListener(ApplicationReadyEvent.class)
