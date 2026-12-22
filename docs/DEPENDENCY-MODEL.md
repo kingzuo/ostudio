@@ -22,7 +22,7 @@ The edge direction is explicit: **source ontology depends on target ontology**.
 - A missing published version blocks publication. A locked version must belong to the selected target ontology.
 - Historical source versions retain their manifest even if the target later publishes a new version.
 
-The first increment records direct dependency locks. Recursive dependency closure and transitive RDF graph composition are intentionally deferred; the manifest is not a claim that imported triples have already been merged into the source graph.
+The lock manifest is resolved recursively. Each target version contributes its own frozen dependency manifest, so downstream versions retain the exact transitive version closure selected when their upstream versions were published. The manifest is emitted in dependency-first order and each entry carries a depth and Turtle checksum. Legacy versions with an empty manifest remain valid.\n\nThe read-only `GET /api/ontologies/{id}/semantic-view` endpoint composes the latest published root Turtle with the exact upstream Turtle snapshots listed in its lock manifest. Composition happens in the Jena adapter and does not mutate source snapshots, drafts, or TDB2 named graphs. This is a semantic union view, not a source-copy operation. Namespace-prefix collisions are handled conservatively; RDF namespace URIs and triples remain authoritative.
 
 ## Graph integrity
 

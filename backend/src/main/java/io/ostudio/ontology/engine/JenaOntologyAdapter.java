@@ -29,6 +29,26 @@ public class JenaOntologyAdapter implements OntologyEnginePort {
    var out=new java.io.StringWriter();model.write(out,"TURTLE");return out.toString();
   } finally {model.close();}
  }
+ @Override public String composeTurtle(List<String> turtleDocuments) {
+  Model combined=ModelFactory.createDefaultModel();
+  try {
+   for(String turtle:turtleDocuments) {
+    if(turtle==null||turtle.isBlank())continue;
+    Model part=ModelFactory.createDefaultModel();
+    try {
+     RDFDataMgr.read(part,new ByteArrayInputStream(turtle.getBytes(StandardCharsets.UTF_8)),Lang.TURTLE);
+     combined.add(part);
+     part.getNsPrefixMap().forEach((prefix,uri)->{
+      String existing=combined.getNsPrefixURI(prefix);
+      if(existing==null||existing.equals(uri))combined.setNsPrefix(prefix,uri);
+     });
+    } finally {part.close();}
+   }
+   StringWriter out=new StringWriter();
+   RDFDataMgr.write(out,combined,Lang.TURTLE);
+   return out.toString();
+  } finally {combined.close();}
+ }
  @Override public OntologyModel importTurtle(OntologyDefinition ontology,String turtle){
   Model rdf=ModelFactory.createDefaultModel();
   try {

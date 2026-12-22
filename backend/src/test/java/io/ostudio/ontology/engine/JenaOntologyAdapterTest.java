@@ -9,6 +9,22 @@ import org.junit.jupiter.api.Test;
 
 class JenaOntologyAdapterTest {
  private final JenaOntologyAdapter adapter=new JenaOntologyAdapter();
+ @Test void composesIndependentTurtleGraphsWithoutLosingTriples() {
+  String upstream="""
+   @prefix core: <https://example.org/core#> .
+   core:Asset a <http://www.w3.org/2002/07/owl#Class> .
+   """;
+  String downstream="""
+   @prefix app: <https://example.org/app#> .
+   app:Inspection a <http://www.w3.org/2002/07/owl#Class> .
+   app:inspects <https://example.org/core#Asset> .
+   """;
+  String composed=adapter.composeTurtle(List.of(upstream,downstream));
+  assertTrue(composed.contains("https://example.org/core#Asset"));
+  assertTrue(composed.contains("https://example.org/app#Inspection"));
+  assertTrue(composed.contains("https://example.org/app#inspects"));
+ }
+
  @Test void exportsOntologyAsTurtle(){var item=new OntologyDefinition(UUID.randomUUID(),"Asset","https://example.org/asset#","Asset ontology");var turtle=adapter.exportTurtle(item);assertTrue(turtle.contains("owl:Ontology"));assertTrue(turtle.contains("Asset"));}
 
  @Test void importsTurtleIntoUom(){

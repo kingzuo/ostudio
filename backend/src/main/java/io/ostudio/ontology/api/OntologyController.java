@@ -1,6 +1,7 @@
 package io.ostudio.ontology.api;
 
 import io.ostudio.ontology.application.OntologyService;
+import io.ostudio.ontology.engine.OntologyEnginePort;
 import io.ostudio.ontology.application.OntologyVersionService;
 import io.ostudio.ontology.application.OntologyDependencyService;
 import io.ostudio.ontology.application.OntologyReasoningService;
@@ -21,7 +22,8 @@ public class OntologyController {
  private final OntologyVersionService versionService;
  private final OntologyDependencyService dependencyService;
  private final OntologyReasoningService reasoningService;
- public OntologyController(OntologyService service,OntologyVersionService versionService,OntologyDependencyService dependencyService,OntologyReasoningService reasoningService){this.service=service;this.versionService=versionService;this.dependencyService=dependencyService;this.reasoningService=reasoningService;}
+ private final OntologyEnginePort ontologyEngine;
+ public OntologyController(OntologyService service,OntologyVersionService versionService,OntologyDependencyService dependencyService,OntologyReasoningService reasoningService,OntologyEnginePort ontologyEngine){this.service=service;this.versionService=versionService;this.dependencyService=dependencyService;this.reasoningService=reasoningService;this.ontologyEngine=ontologyEngine;}
  public record CreateOntologyRequest(@NotBlank String name,@NotBlank String namespace,String description){}
  public record ValidateRequest(@NotBlank String shapesTurtle,@NotBlank String dataTurtle){}
  public record ReasoningRequest(@NotBlank String dataTurtle){}
@@ -47,6 +49,7 @@ public class OntologyController {
  @GetMapping(value="/{id}/versions/{versionId}/export",produces="text/turtle") public String exportVersion(@PathVariable UUID id,@PathVariable UUID versionId){return versionService.exportTurtle(id,versionId);}
  @GetMapping("/{id}/dependencies") public List<OntologyDependencyView> dependencies(@PathVariable UUID id){return dependencyService.list(id);}
  @GetMapping("/{id}/dependency-graph") public OntologyDependencyGraph dependencyGraph(@PathVariable UUID id){return dependencyService.graph(id);}
+ @GetMapping(value="/{id}/semantic-view",produces="text/turtle") public String semanticView(@PathVariable UUID id){return dependencyService.semanticView(id,ontologyEngine).turtle();}
  @PostMapping(value="/{id}/dependencies",consumes=MediaType.APPLICATION_JSON_VALUE) public OntologyDependencyView addDependency(@PathVariable UUID id,@RequestBody OntologyDependencyService.UpsertDependencyRequest request,Authentication auth){return dependencyService.add(id,auth.getName(),request);}
  @PutMapping(value="/{id}/dependencies/{dependencyId}",consumes=MediaType.APPLICATION_JSON_VALUE) public OntologyDependencyView updateDependency(@PathVariable UUID id,@PathVariable UUID dependencyId,@RequestBody OntologyDependencyService.UpsertDependencyRequest request,Authentication auth){return dependencyService.update(id,dependencyId,auth.getName(),request);}
  @DeleteMapping("/{id}/dependencies/{dependencyId}") public Map<String,Boolean> removeDependency(@PathVariable UUID id,@PathVariable UUID dependencyId){dependencyService.remove(id,dependencyId);return Map.of("removed",true);}

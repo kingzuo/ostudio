@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.ostudio.audit.AuditService;
 import io.ostudio.ontology.domain.*;
 import io.ostudio.ontology.persistence.*;
+import io.ostudio.ontology.engine.OntologyEnginePort;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -16,7 +17,9 @@ public class OntologyDependencyService {
                                            UUID lockedVersionId, String namespacePrefix) {}
     public record DependencyLock(UUID ontologyId, String ontologyName, UUID versionId,
                                  int versionNumber, String turtleSha256,
-                                 OntologyDependencyType dependencyType) {}
+                                 OntologyDependencyType dependencyType, int depth) {}
+    public record SemanticView(UUID rootOntologyId, UUID rootVersionId, int rootVersionNumber,
+                               List<DependencyLock> dependencyLocks, String turtle) {}
     private final OntologyWorkspaceRepository workspaces;
     private final OntologyDependencyRepository dependencies;
     private final OntologyVersionRepository versions;
@@ -98,19 +101,76 @@ public class OntologyDependencyService {
     @Transactional(readOnly = true)
     public String resolveLockManifest(UUID sourceId) {
         requireWorkspace(sourceId);
-        List<DependencyLock> manifest = new ArrayList<>();
-        for (OntologyDependencyEntity dependency : dependencies.findBySourceOntologyIdOrderByCreatedAtAsc(sourceId)) {
-            OntologyVersionEntity version = dependency.getLockedVersionId() != null
-                ? versions.findByIdAndOntologyId(dependency.getLockedVersionId(), dependency.getTargetOntologyId())
-                    .orElseThrow(() -> new IllegalStateException("Locked dependency version does not belong to target ontology"))
-                : versions.findTopByOntologyIdOrderByVersionNumberDesc(dependency.getTargetOntologyId())
-                    .orElseThrow(() -> new IllegalStateException("Dependency has no published version"));
-            OntologyWorkspaceEntity target = requireWorkspace(dependency.getTargetOntologyId());
-            manifest.add(new DependencyLock(target.getId(), target.getName(), version.getId(), version.getVersionNumber(),
-                sha256(version.getTurtle()), dependency.getDependencyType()));
-        }
-        try { return mapper.writeValueAsString(manifest); }
+        LinkedHashMap<UUID, DependencyLock> resolved = new LinkedHashMap<>();
+        resolveDependencies(sourceId, 1, new LinkedHashSet<>(List.of(sourceId)), resolved);
+        try { return mapper.writeValueAsString(List.copyOf(resolved.values())); }
         catch (JsonProcessingException ex) { throw new IllegalStateException("Could not serialize dependency lock manifest", ex); }
+    }
+
+    @Transactional(readOnly = true)
+    public SemanticView semanticView(UUID sourceId, OntologyEnginePort engine) {
+        OntologyWorkspaceEntity root = requireWorkspace(sourceId);
+        OntologyVersionEntity rootVersion = versions.findTopByOntologyIdOrderByVersionNumberDesc(sourceId)
+            .orElseThrow(() -> new IllegalStateException("Ontology has no published version"));
+        List<DependencyLock> locks = readManifest(rootVersion.getDependencyManifestJson());
+        List<String> graphs = new ArrayList<>();
+        for (DependencyLock lock : locks) {
+            OntologyVersionEntity dependencyVersion = versions.findByIdAndOntologyId(lock.versionId(), lock.ontologyId())
+                .orElseThrow(() -> new IllegalStateException("Locked dependency version is missing: " + lock.versionId()));
+            if (!sha256(dependencyVersion.getTurtle()).equals(lock.turtleSha256()))
+                throw new IllegalStateException("Locked dependency checksum mismatch: " + lock.versionId());
+            graphs.add(dependencyVersion.getTurtle());
+        }
+        graphs.add(rootVersion.getTurtle());
+        return new SemanticView(root.getId(), rootVersion.getId(), rootVersion.getVersionNumber(),
+            locks, engine.composeTurtle(graphs));
+    }
+
+    private void resolveDependencies(UUID sourceId, int depth, LinkedHashSet<UUID> path,
+                                     LinkedHashMap<UUID, DependencyLock> resolved) {
+        for (OntologyDependencyEntity dependency : dependencies.findBySourceOntologyIdOrderByCreatedAtAsc(sourceId)) {
+            UUID targetId = dependency.getTargetOntologyId();
+            if (path.contains(targetId)) throw new IllegalStateException("Dependency cycle encountered while resolving " + targetId);
+            OntologyVersionEntity version = dependency.getLockedVersionId() != null
+                ? versions.findByIdAndOntologyId(dependency.getLockedVersionId(), targetId)
+                    .orElseThrow(() -> new IllegalStateException("Locked dependency version does not belong to target ontology"))
+                : versions.findTopByOntologyIdOrderByVersionNumberDesc(targetId)
+                    .orElseThrow(() -> new IllegalStateException("Dependency has no published version: " + targetId));
+            OntologyWorkspaceEntity target = requireWorkspace(targetId);
+            LinkedHashSet<UUID> nextPath = new LinkedHashSet<>(path);
+            nextPath.add(targetId);
+            expandPublishedManifest(version, depth + 1, nextPath, resolved);
+            resolved.putIfAbsent(version.getId(), new DependencyLock(target.getId(), target.getName(),
+                version.getId(), version.getVersionNumber(), sha256(version.getTurtle()),
+                dependency.getDependencyType(), depth));
+        }
+    }
+
+    private void expandPublishedManifest(OntologyVersionEntity parentVersion, int depth,
+                                         LinkedHashSet<UUID> path,
+                                         LinkedHashMap<UUID, DependencyLock> resolved) {
+        for (DependencyLock nested : readManifest(parentVersion.getDependencyManifestJson())) {
+            if (path.contains(nested.ontologyId()))
+                throw new IllegalStateException("Dependency cycle found in published lock manifest");
+            OntologyVersionEntity nestedVersion = versions.findByIdAndOntologyId(nested.versionId(), nested.ontologyId())
+                .orElseThrow(() -> new IllegalStateException("Transitive locked dependency version is missing"));
+            if (!sha256(nestedVersion.getTurtle()).equals(nested.turtleSha256()))
+                throw new IllegalStateException("Transitive dependency checksum mismatch");
+            LinkedHashSet<UUID> nextPath = new LinkedHashSet<>(path);
+            nextPath.add(nested.ontologyId());
+            expandPublishedManifest(nestedVersion, depth + 1, nextPath, resolved);
+            resolved.putIfAbsent(nested.versionId(), new DependencyLock(nested.ontologyId(), nested.ontologyName(),
+                nested.versionId(), nested.versionNumber(), nested.turtleSha256(), nested.dependencyType(), depth));
+        }
+    }
+
+    private List<DependencyLock> readManifest(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return mapper.readValue(json, mapper.getTypeFactory().constructCollectionType(List.class, DependencyLock.class));
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Published dependency lock manifest is invalid", ex);
+        }
     }
 
     private void ensureAcyclic(UUID sourceId, UUID targetId) {
