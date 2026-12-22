@@ -1,7 +1,8 @@
 package io.ostudio.ontology.engine;
 
 import io.ostudio.ontology.domain.*;
-import java.io.StringReader;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.apache.jena.rdf.model.*;
 import org.apache.jena.riot.RDFDataMgr;
@@ -28,7 +29,7 @@ public class JenaOntologyAdapter implements OntologyEnginePort {
  @Override public OntologyModel importTurtle(OntologyDefinition ontology,String turtle){
   Model rdf=ModelFactory.createDefaultModel();
   try {
-   RDFDataMgr.read(rdf,new StringReader(turtle),Lang.TURTLE);
+   RDFDataMgr.read(rdf,new ByteArrayInputStream(turtle.getBytes(StandardCharsets.UTF_8)),Lang.TURTLE);
    Map<String,Resource> classes=new LinkedHashMap<>();
    rdf.listResourcesWithProperty(RDF.type,OWL.Class).forEachRemaining(r->classes.put(r.getURI(),r));
    rdf.listResourcesWithProperty(RDF.type,RDFS.Class).forEachRemaining(r->classes.put(r.getURI(),r));
