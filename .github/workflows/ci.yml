@@ -18,6 +18,8 @@ jobs:
           cache: maven
       - name: Verify Docker is available for PostgreSQL integration tests
         run: docker info
+      - name: Configure Docker Java API compatibility
+        run: echo "api.version=1.44" > "$HOME/.docker-java.properties"
       - name: Test backend (unit + PostgreSQL Testcontainers integration)
         run: mvn -B -f backend/pom.xml test
 
