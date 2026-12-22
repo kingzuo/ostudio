@@ -45,10 +45,12 @@ The development defaults are database `ostudio`, user `ostudio`, password `ostud
 
 ```bash
 cd backend
-mvn spring-boot:run
+OSTUDIO_BOOTSTRAP_ADMIN_USERNAME=admin OSTUDIO_BOOTSTRAP_ADMIN_PASSWORD='use-a-unique-password-of-12-characters-or-more' mvn spring-boot:run
 ```
 
-Flyway applies database migrations on startup (V1 workspace persistence, V2 immutable ontology versions). The backend uses `./data/tdb2` for its local TDB2 store by default; override with `TDB2_LOCATION`. Local data is ignored by Git.
+Flyway applies database migrations on startup (V1 workspace persistence, V2 immutable ontology versions, V3 review workflow, V4 authentication and audit). The backend uses `./data/tdb2` for its local TDB2 store by default; override with `TDB2_LOCATION`. Local data is ignored by Git.
+
+The bootstrap administrator is created only when the configured username does not exist. No default credentials are committed. The API uses HTTP Basic; use HTTPS outside local development. Create additional accounts through `POST /api/admin/users` with one of `ADMIN`, `MODELER`, `REVIEWER`, or `VIEWER`. See [Security and Audit](docs/SECURITY-AND-AUDIT.md).
 
 Backend health endpoint: http://localhost:8080/api/health
 

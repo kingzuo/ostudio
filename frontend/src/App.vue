@@ -4,6 +4,7 @@ import { messages, type Locale } from './i18n'
 import { VueFlow, type Node, type Edge } from '@vue-flow/core'
 import type { Connection, NodeMouseEvent } from '@vue-flow/core'
 
+type AuditEvent = { id: string; ontologyId: string; actor: string; eventType: string; details: string; occurredAt: string }
 type OntologyDefinition = { id: string; name: string; namespace: string; description?: string }
 type OntologyClass = { id: string; uri: string; label: string; comment: string; superClassUri: string | null }
 type OntologyProperty = { id: string; uri: string; label: string; comment: string; kind: 'DATATYPE' | 'OBJECT'; domainUri: string; rangeUri: string }
@@ -23,6 +24,13 @@ const ontologyName = ref('Manufacturing Ontology')
 const namespace = ref('https://example.org/manufacturing#')
 const model = ref<OntologyModel>({ classes: [], properties: [] })
 const apiStatus = ref('connecting')
+const authToken = ref(sessionStorage.getItem('ostudio-auth'))
+const currentUser = ref('')
+const currentRole = ref('')
+const loginDialog = ref(false)
+const loginUsername = ref('')
+const loginPassword = ref('')
+const authError = ref('')
 const workflow = ref<OntologyWorkflowStatus>({ ontologyId: '', status: 'DRAFT', reviewComment: null, submittedAt: null, reviewedAt: null })
 const busy = ref(false)
 const errorMessage = ref('')
@@ -33,6 +41,8 @@ const shapesTurtle = ref('')
 const dataTurtle = ref('')
 const validationResult = ref<{ conforms: boolean; reportTurtle: string } | null>(null)
 const versionDialog = ref(false)
+const auditDialog = ref(false)
+const auditEvents = ref<AuditEvent[]>([])
 const versionLabel = ref('')
 const versions = ref<OntologyVersionSummary[]>([])
 const selectedVersion = ref<OntologyVersionSnapshot | null>(null)
@@ -62,10 +72,45 @@ function makeUri(name: string) { return namespace.value + name.replace(/[^a-zA-Z
 function newId() { return crypto.randomUUID() }
 function setError(message: string) { errorMessage.value = message; apiStatus.value = 'requestFailed' }
 
+function authHeaders(headers?: HeadersInit): Headers {
+  const result = new Headers(headers)
+  if (authToken.value) result.set('Authorization', 'Basic ' + authToken.value)
+  return result
+}
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init)
+  const response = await fetch(path, { ...init, headers: authHeaders(init?.headers) })
   if (!response.ok) throw new Error((await response.text()) || response.statusText)
   return response.json() as Promise<T>
+}
+async function authenticate() {
+  authError.value = ''
+  const token = btoa(loginUsername.value + ':' + loginPassword.value)
+  try {
+    const response = await fetch('/api/auth/me', { headers: { Authorization: 'Basic ' + token } })
+    if (!response.ok) { authError.value = t('loginFailed'); return }
+    const user = await response.json() as { username: string; role: string }
+    authToken.value = token
+    sessionStorage.setItem('ostudio-auth', token)
+    currentUser.value = user.username
+    currentRole.value = user.role
+    loginPassword.value = ''
+    loginDialog.value = false
+    await loadOntologies()
+  } catch { authError.value = t('loginFailed') }
+}
+async function verifySession() {
+  if (!authToken.value) { loginDialog.value = true; return }
+  try {
+    const user = await request<{ username: string; role: string }>('/api/auth/me')
+    currentUser.value = user.username; currentRole.value = user.role
+    await loadOntologies()
+  } catch {
+    authToken.value = ''; sessionStorage.removeItem('ostudio-auth'); loginDialog.value = true
+  }
+}
+function logout() {
+  authToken.value = ''; currentUser.value = ''; currentRole.value = ''
+  sessionStorage.removeItem('ostudio-auth'); window.location.reload()
 }
 async function loadOntologies() {
   try {
@@ -142,6 +187,12 @@ function removeSelected() {
   selected.value = null
   void saveModel()
 }
+async function loadAuditEvents() {
+  if (!activeOntologyId.value) return
+  try { auditEvents.value = await request<AuditEvent[]>('/api/ontologies/' + activeOntologyId.value + '/audit-events') }
+  catch (e) { setError(e instanceof Error ? e.message : t('auditLoadFailed')) }
+}
+async function openAuditDialog() { auditDialog.value = true; await loadAuditEvents() }
 async function loadVersions() {
   if (!activeOntologyId.value) return
   try { versions.value = await request<OntologyVersionSummary[]>('/api/ontologies/' + activeOntologyId.value + '/versions'); if (!versions.value.some(v => v.id === compareFromId.value)) compareFromId.value = versions.value[1]?.id ?? versions.value[0]?.id ?? ''; if (!versions.value.some(v => v.id === compareToId.value)) compareToId.value = versions.value[0]?.id ?? '' }
@@ -208,7 +259,7 @@ async function restoreVersion(versionId: string) {
 async function exportVersion(versionId: string) {
   if (!activeOntologyId.value) return
   try {
-    const response = await fetch('/api/ontologies/' + activeOntologyId.value + '/versions/' + versionId + '/export')
+    const response = await fetch('/api/ontologies/' + activeOntologyId.value + '/versions/' + versionId + '/export', { headers: authHeaders() })
     if (!response.ok) throw new Error(await response.text())
     const blob = await response.blob(); const url = URL.createObjectURL(blob)
     const a = document.createElement('a'); a.href = url; a.download = 'ontology-version-' + versionId + '.ttl'; a.click(); URL.revokeObjectURL(url)
@@ -231,13 +282,13 @@ async function importTurtle(event: Event) {
 async function exportTurtle() {
   if (!activeOntologyId.value) return
   try {
-    const response = await fetch(`/api/ontologies/${activeOntologyId.value}/export`)
+    const response = await fetch(`/api/ontologies/${activeOntologyId.value}/export`, { headers: authHeaders() })
     if (!response.ok) throw new Error(await response.text())
     const blob = await response.blob(); const url = URL.createObjectURL(blob)
     const a = document.createElement('a'); a.href = url; a.download = 'ontology.ttl'; a.click(); URL.revokeObjectURL(url)
   } catch (e) { setError(e instanceof Error ? e.message : t('exportFailed')) }
 }
-onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale)||'zh-CN'; void loadOntologies() })
+onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale)||'zh-CN'; void verifySession() })
 </script>
 
 <template>
@@ -247,16 +298,19 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <div class="top-actions">
         <el-select :model-value="locale" size="small" class="language-select" @change="setLocale"><el-option label="简体中文" value="zh-CN" /><el-option label="English" value="en-US" /></el-select>
         <el-tag :type="apiStatus === 'connected' || apiStatus === 'saved' ? 'success' : 'info'" effect="plain">{{ t(apiStatus) }}</el-tag>
+        <el-tag v-if="currentUser" effect="plain">{{ currentUser }} · {{ t('role' + currentRole) }}</el-tag>
+        <el-button v-if="currentUser" text @click="logout">{{ t('logout') }}</el-button>
         <el-tag effect="plain" :type="workflow.status === 'APPROVED' ? 'success' : workflow.status === 'REJECTED' ? 'danger' : workflow.status === 'IN_REVIEW' ? 'warning' : 'info'">{{ t('workflow' + workflow.status) }}</el-tag>
-        <el-button v-if="workflow.status === 'DRAFT' || workflow.status === 'REJECTED'" :disabled="!activeOntologyId" :loading="busy" @click="submitForReview">{{ t('submitReview') }}</el-button>
-        <template v-if="workflow.status === 'IN_REVIEW'">
+        <el-button v-if="['ADMIN','MODELER'].includes(currentRole) && (workflow.status === 'DRAFT' || workflow.status === 'REJECTED')" :disabled="!activeOntologyId" :loading="busy" @click="submitForReview">{{ t('submitReview') }}</el-button>
+        <template v-if="currentRole === 'ADMIN' || currentRole === 'REVIEWER'"><template v-if="workflow.status === 'IN_REVIEW'">
           <el-button type="success" :loading="busy" @click="reviewDraft(true)">{{ t('approve') }}</el-button>
           <el-button type="danger" plain :loading="busy" @click="reviewDraft(false)">{{ t('reject') }}</el-button>
-        </template>
+        </template></template>
         <el-button :disabled="!activeOntologyId" @click="openVersionDialog">{{ t('versions') }}</el-button>
-        <el-button :disabled="!activeOntologyId" :loading="busy" @click="saveModel">{{ t('saveModel') }}</el-button>
+        <el-button :disabled="!activeOntologyId" @click="openAuditDialog">{{ t('auditTimeline') }}</el-button>
+        <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" :disabled="!activeOntologyId" :loading="busy" @click="saveModel">{{ t('saveModel') }}</el-button>
         <input id="turtle-import" type="file" accept=".ttl,.turtle,text/turtle" hidden @change="importTurtle" />
-        <el-button :disabled="!activeOntologyId" @click="chooseImport">{{ t('importTurtle') }}</el-button><el-button :disabled="!activeOntologyId" @click="validationDialog = true">{{ t('validateData') }}</el-button>
+        <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" :disabled="!activeOntologyId" @click="chooseImport">{{ t('importTurtle') }}</el-button><el-button v-if="['ADMIN','MODELER','REVIEWER'].includes(currentRole)" :disabled="!activeOntologyId" @click="validationDialog = true">{{ t('validateData') }}</el-button>
         <el-button type="primary" :disabled="!activeOntologyId" @click="exportTurtle">{{ t('exportTurtle') }}</el-button>
       </div>
     </header>
@@ -271,11 +325,11 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <div class="create-panel">
           <el-input v-model="ontologyName" :placeholder="t('ontologyName')" />
           <el-input v-model="namespace" :placeholder="t('namespaceUri')" />
-          <el-button type="primary" plain class="full-width" :loading="busy" @click="createOntology">＋ {{ t('newOntology') }}</el-button>
+          <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" type="primary" plain class="full-width" :loading="busy" @click="createOntology">＋ {{ t('newOntology') }}</el-button>
         </div>
         <div class="side-heading section-gap">{{ t('modelElements') }}</div>
-        <el-button class="full-width add-button" @click="openClassDialog">＋ {{ t('addClass') }}</el-button>
-        <el-button class="full-width add-button" @click="openPropertyDialog">＋ {{ t('addProperty') }}</el-button>
+        <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" class="full-width add-button" @click="openClassDialog">＋ {{ t('addClass') }}</el-button>
+        <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" class="full-width add-button" @click="openPropertyDialog">＋ {{ t('addProperty') }}</el-button>
         <div class="element-list">
           <div class="element-caption">{{ t('classes') }} · {{ model.classes.length }}</div>
           <button v-for="c in model.classes" :key="c.id" class="element-row" :class="{ chosen: selected?.type === 'class' && selected.id === c.id }" @click="selected = { type: 'class', id: c.id }"><span class="class-dot">◇</span>{{ c.label }}</button>
@@ -303,8 +357,8 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
             <el-form-item label="URI"><el-input v-model="selectedClass.uri" /></el-form-item>
             <el-form-item :label="t('comment')"><el-input v-model="selectedClass.comment" type="textarea" :rows="3" /></el-form-item>
           </el-form>
-          <el-button type="primary" class="full-width" :loading="busy" @click="saveModel">{{ t('saveClass') }}</el-button>
-          <el-button class="full-width danger-button" @click="removeSelected">{{ t('deleteClass') }}</el-button>
+          <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" type="primary" class="full-width" :loading="busy" @click="saveModel">{{ t('saveClass') }}</el-button>
+          <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" class="full-width danger-button" @click="removeSelected">{{ t('deleteClass') }}</el-button>
           <div class="inspector-note">{{ t('classHelp') }}</div>
         </template>
         <template v-else-if="selectedProperty">
@@ -316,8 +370,8 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
             <el-form-item :label="t('domainClass')"><el-select v-model="selectedProperty.domainUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select></el-form-item>
             <el-form-item :label="t('range')"><el-select v-if="selectedProperty.kind === 'OBJECT'" v-model="selectedProperty.rangeUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select><el-select v-else v-model="selectedProperty.rangeUri" class="full-width"><el-option v-for="d in ['string','integer','decimal','boolean','date','dateTime']" :key="d" :label="'xsd:' + d" :value="'http://www.w3.org/2001/XMLSchema#' + d" /></el-select></el-form-item>
           </el-form>
-          <el-button type="primary" class="full-width" :loading="busy" @click="saveModel">{{ t('saveProperty') }}</el-button>
-          <el-button class="full-width danger-button" @click="removeSelected">{{ t('deleteProperty') }}</el-button>
+          <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" type="primary" class="full-width" :loading="busy" @click="saveModel">{{ t('saveProperty') }}</el-button>
+          <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" class="full-width danger-button" @click="removeSelected">{{ t('deleteProperty') }}</el-button>
         </template>
         <template v-else>
           <div class="inspector-empty"><div class="empty-icon">◇</div><strong>{{ t('modelOverview') }}</strong><p>{{ t('inspectorHint') }}</p></div>
@@ -332,7 +386,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
     <el-dialog v-model="versionDialog" :title="t('versions')" width="760px">
       <div class="version-publish-row">
         <el-input v-model="versionLabel" :placeholder="t('versionLabel')" maxlength="240" show-word-limit />
-        <el-button type="primary" :disabled="!versionLabel.trim() || workflow.status !== 'APPROVED'" :loading="busy" @click="publishVersion">{{ t('publishVersion') }}</el-button>
+        <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" type="primary" :disabled="!versionLabel.trim() || workflow.status !== 'APPROVED'" :loading="busy" @click="publishVersion">{{ t('publishVersion') }}</el-button>
       </div>
       <el-alert :title="t('immutableVersionHint')" type="info" :closable="false" show-icon />
       <el-alert :title="t('publishRequiresApproval')" type="warning" :closable="false" show-icon />
@@ -350,7 +404,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
           <template #default="{ row }">
             <el-button link type="primary" @click="viewVersion(row.id)">{{ t('viewSnapshot') }}</el-button>
             <el-button link @click="exportVersion(row.id)">{{ t('exportTurtle') }}</el-button>
-            <el-button link type="warning" @click="restoreVersion(row.id)">{{ t('restoreDraft') }}</el-button>
+            <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" link type="warning" @click="restoreVersion(row.id)">{{ t('restoreDraft') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -385,6 +439,24 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <el-alert v-if="validationResult" :title="validationResult.conforms ? t('validationPassed') : t('validationFailed')" :type="validationResult.conforms ? 'success' : 'error'" show-icon :closable="false" />
       <pre v-if="validationResult" class="validation-report">{{ validationResult.reportTurtle }}</pre>
       <template #footer><el-button @click="validationDialog = false">{{ t('cancel') }}</el-button><el-button type="primary" :loading="busy" :disabled="!shapesTurtle.trim() || !dataTurtle.trim()" @click="validateData">{{ t('runValidation') }}</el-button></template>
+    </el-dialog>
+    <el-dialog v-model="auditDialog" :title="t('auditTimeline')" width="760px">
+      <el-table :data="auditEvents" size="small" max-height="480">
+        <el-table-column prop="occurredAt" :label="t('occurredAt')" min-width="180" />
+        <el-table-column prop="actor" :label="t('actor')" width="130" />
+        <el-table-column :label="t('event')" width="160"><template #default="{ row }">{{ t('audit' + row.eventType) }}</template></el-table-column>
+        <el-table-column prop="details" :label="t('details')" min-width="140" />
+      </el-table>
+      <el-empty v-if="!auditEvents.length" :description="t('noAuditEvents')" />
+      <template #footer><el-button @click="auditDialog = false">{{ t('close') }}</el-button></template>
+    </el-dialog>
+    <el-dialog v-model="loginDialog" :title="t('signIn')" width="420px" :close-on-click-modal="false" :show-close="false">
+      <el-form label-position="top" @submit.prevent="authenticate">
+        <el-form-item :label="t('username')"><el-input v-model="loginUsername" autocomplete="username" /></el-form-item>
+        <el-form-item :label="t('password')"><el-input v-model="loginPassword" type="password" show-password autocomplete="current-password" @keyup.enter="authenticate" /></el-form-item>
+      </el-form>
+      <el-alert v-if="authError" :title="authError" type="error" :closable="false" />
+      <template #footer><el-button type="primary" :loading="busy" :disabled="!loginUsername.trim() || !loginPassword" @click="authenticate">{{ t('login') }}</el-button></template>
     </el-dialog>
     <el-dialog v-model="dialog" :title="dialog === 'class' ? t('addClass') : t('addProperty')" width="480px">
       <el-form v-if="dialog === 'class'" label-position="top">

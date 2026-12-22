@@ -18,6 +18,9 @@ spring:
   flyway:
     enabled: true
 ostudio:
+  bootstrap-admin:
+    username: ${OSTUDIO_BOOTSTRAP_ADMIN_USERNAME:}
+    password: ${OSTUDIO_BOOTSTRAP_ADMIN_PASSWORD:}
   storage:
     tdb2:
       location: ${TDB2_LOCATION:./data/tdb2}

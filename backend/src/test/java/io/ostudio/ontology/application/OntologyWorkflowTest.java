@@ -28,6 +28,13 @@ class OntologyWorkflowTest {
   assertEquals("DRAFT",workspace.getWorkflowStatus());
   assertNull(workspace.getReviewComment());
  }
+ @Test void submitterCannotReviewOwnSubmission() {
+  var workspace = new OntologyWorkspaceEntity(UUID.randomUUID(),"Asset","urn:asset:",null,"{}");
+  workspace.submitForReview("alice");
+  assertThrows(IllegalStateException.class, () -> workspace.review(true,"Looks good","alice"));
+  workspace.review(true,"Looks good","bob");
+  assertEquals("bob", workspace.getReviewedBy());
+ }
  @Test void cannotPublishWithoutApproval() {
   var workspace = new OntologyWorkspaceEntity(UUID.randomUUID(),"Asset","urn:asset:",null,"{}");
   assertThrows(IllegalStateException.class,workspace::markPublished);

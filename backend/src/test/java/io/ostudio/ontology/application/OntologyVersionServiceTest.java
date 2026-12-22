@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.ostudio.ontology.domain.*;
+import io.ostudio.audit.AuditService;
 import io.ostudio.ontology.engine.OntologyEnginePort;
 import io.ostudio.ontology.persistence.*;
 import java.util.*;
@@ -15,7 +16,8 @@ class OntologyVersionServiceTest {
  private final OntologyVersionRepository versions=mock(OntologyVersionRepository.class);
  private final OntologyEnginePort engine=mock(OntologyEnginePort.class);
  private final OntologyService ontologyService=mock(OntologyService.class);
- private final OntologyVersionService service=new OntologyVersionService(workspaces,versions,new ObjectMapper(),engine,ontologyService);
+ private final AuditService audit=mock(AuditService.class);
+ private final OntologyVersionService service=new OntologyVersionService(workspaces,versions,new ObjectMapper(),engine,ontologyService,audit);
  @Test void publishesImmutableSnapshotWithNextVersionNumber(){
   UUID id=UUID.randomUUID();var workspace=new OntologyWorkspaceEntity(id,"Asset","https://example.org/asset#",null,"{\"classes\":[],\"properties\":[]}");
   workspace.submitForReview();workspace.review(true,"Approved for release");

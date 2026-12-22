@@ -2,6 +2,7 @@ package io.ostudio.ontology.application;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.ostudio.audit.AuditService;
 import io.ostudio.ontology.domain.*;
 import io.ostudio.ontology.engine.OntologyEnginePort;
 import io.ostudio.ontology.persistence.*;
@@ -16,7 +17,8 @@ public class OntologyVersionService {
  private final ObjectMapper objectMapper;
  private final OntologyEnginePort engine;
  private final OntologyService ontologyService;
- public OntologyVersionService(OntologyWorkspaceRepository workspaceRepository,OntologyVersionRepository versionRepository,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyService ontologyService){this.workspaceRepository=workspaceRepository;this.versionRepository=versionRepository;this.objectMapper=objectMapper;this.engine=engine;this.ontologyService=ontologyService;}
+ private final AuditService audit;
+ public OntologyVersionService(OntologyWorkspaceRepository workspaceRepository,OntologyVersionRepository versionRepository,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyService ontologyService,AuditService audit){this.workspaceRepository=workspaceRepository;this.versionRepository=versionRepository;this.objectMapper=objectMapper;this.engine=engine;this.ontologyService=ontologyService;this.audit=audit;}
  @Transactional
  public OntologyVersionSnapshot publish(UUID ontologyId,String label){
   var workspace=workspaceRepository.findByIdForUpdate(ontologyId).orElseThrow(()->new OntologyNotFoundException(ontologyId));
@@ -28,8 +30,8 @@ public class OntologyVersionService {
   int nextNumber=versionRepository.findTopByOntologyIdOrderByVersionNumberDesc(ontologyId).map(v->v.getVersionNumber()+1).orElse(1);
   var entity=new OntologyVersionEntity(UUID.randomUUID(),ontologyId,nextNumber,label.trim(),writeModel(model),turtle);
   var saved=versionRepository.saveAndFlush(entity);
-  workspace.markPublished();
-  workspaceRepository.saveAndFlush(workspace);
+  workspace.markPublished();workspaceRepository.saveAndFlush(workspace);
+  audit.record(ontologyId,"PUBLISH","{\"versionNumber\":"+nextNumber+"}");
   return toSnapshot(saved);
  }
  @Transactional(readOnly=true)
@@ -38,16 +40,22 @@ public class OntologyVersionService {
   return new OntologyWorkflowStatus(w.getId(),w.getWorkflowStatus(),w.getReviewComment(),w.getSubmittedAt(),w.getReviewedAt());
  }
  @Transactional
- public OntologyWorkflowStatus submitForReview(UUID ontologyId){
+ public OntologyWorkflowStatus submitForReview(UUID ontologyId){return submitForReview(ontologyId,null);}
+ @Transactional
+ public OntologyWorkflowStatus submitForReview(UUID ontologyId,String actor){
   var w=workspaceRepository.findByIdForUpdate(ontologyId).orElseThrow(()->new OntologyNotFoundException(ontologyId));
-  w.submitForReview();workspaceRepository.saveAndFlush(w);
+  w.submitForReview(actor);workspaceRepository.saveAndFlush(w);audit.record(ontologyId,"SUBMIT_REVIEW","{}");
   return new OntologyWorkflowStatus(w.getId(),w.getWorkflowStatus(),w.getReviewComment(),w.getSubmittedAt(),w.getReviewedAt());
  }
  @Transactional
- public OntologyWorkflowStatus review(UUID ontologyId,boolean approved,String comment){
+ public OntologyWorkflowStatus review(UUID ontologyId,boolean approved,String comment){return review(ontologyId,approved,comment,null);}
+ @Transactional
+ public OntologyWorkflowStatus review(UUID ontologyId,boolean approved,String comment,String actor){
   if(!approved&&(comment==null||comment.isBlank()))throw new IllegalArgumentException("A rejection comment is required");
   var w=workspaceRepository.findByIdForUpdate(ontologyId).orElseThrow(()->new OntologyNotFoundException(ontologyId));
-  w.review(approved,comment);workspaceRepository.saveAndFlush(w);
+  if(actor!=null&&actor.equals(w.getSubmittedBy()))throw new IllegalStateException("The submitter cannot review their own ontology");
+  w.review(approved,comment,actor);workspaceRepository.saveAndFlush(w);
+  audit.record(ontologyId,approved?"APPROVE":"REJECT","{}");
   return new OntologyWorkflowStatus(w.getId(),w.getWorkflowStatus(),w.getReviewComment(),w.getSubmittedAt(),w.getReviewedAt());
  }
  @Transactional(readOnly=true)
@@ -65,7 +73,7 @@ public class OntologyVersionService {
  public OntologyModel restore(UUID ontologyId,UUID versionId){
   workspaceRepository.findByIdForUpdate(ontologyId).orElseThrow(()->new OntologyNotFoundException(ontologyId));
   OntologyModel snapshot=readModel(findVersion(ontologyId,versionId).getSnapshotJson());
-  return ontologyService.replaceModel(ontologyId,snapshot);
+  OntologyModel restored=ontologyService.replaceModel(ontologyId,snapshot);audit.record(ontologyId,"RESTORE","{\"versionId\":\""+versionId+"\"}");return restored;
  }
  @Transactional(readOnly=true)
  public String exportTurtle(UUID ontologyId,UUID versionId){ensureWorkspace(ontologyId);return findVersion(ontologyId,versionId).getTurtle();}

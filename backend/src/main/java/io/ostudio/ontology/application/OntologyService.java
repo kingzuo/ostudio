@@ -2,6 +2,7 @@ package io.ostudio.ontology.application;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.ostudio.audit.AuditService;
 import io.ostudio.ontology.domain.*;
 import io.ostudio.ontology.engine.OntologyEnginePort;
 import io.ostudio.ontology.engine.OntologyGraphStorePort;
@@ -17,6 +18,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class OntologyService {
@@ -26,26 +28,31 @@ public class OntologyService {
  private final OntologyEnginePort engine;
  private final OntologyValidationPort validator;
  private final OntologyGraphStorePort graphStore;
+ private final AuditService audit;
 
- public OntologyService(OntologyWorkspaceRepository repository,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyValidationPort validator,OntologyGraphStorePort graphStore){
-  this.repository=repository;this.objectMapper=objectMapper;this.engine=engine;this.validator=validator;this.graphStore=graphStore;
+ public OntologyService(OntologyWorkspaceRepository repository,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyValidationPort validator,OntologyGraphStorePort graphStore,AuditService audit){
+  this.repository=repository;this.objectMapper=objectMapper;this.engine=engine;this.validator=validator;this.graphStore=graphStore;this.audit=audit;
  }
+ @Transactional
  public OntologyDefinition create(String name,String namespace,String description){
   var id=UUID.randomUUID();var model=OntologyModel.empty();
   var saved=repository.saveAndFlush(new OntologyWorkspaceEntity(id,name,namespace,description,writeModel(model)));
-  syncSemanticGraph(saved,model);return toDefinition(saved);
+  syncSemanticGraph(saved,model);audit.record(id,"CREATE","{}");return toDefinition(saved);
  }
  public List<OntologyDefinition> list(){return repository.findAll(Sort.by(Sort.Direction.DESC,"updatedAt")).stream().map(this::toDefinition).toList();}
  public OntologyDefinition get(UUID id){return toDefinition(find(id));}
  public OntologyModel getModel(UUID id){return readModel(find(id));}
+ @Transactional
  public OntologyModel replaceModel(UUID id,OntologyModel model){
-  var workspace=find(id);workspace.updateModelJson(writeModel(model));var saved=repository.saveAndFlush(workspace);syncSemanticGraph(saved,model);return model;
+  var workspace=find(id);String previous=workspace.getModelJson();workspace.updateModelJson(writeModel(model));var saved=repository.saveAndFlush(workspace);syncSemanticGraph(saved,model);
+  if(!previous.equals(saved.getModelJson()))audit.record(id,"UPDATE_DRAFT","{}");return model;
  }
  public String exportTurtle(UUID id){
   var workspace=find(id);var model=readModel(workspace);String turtle=engine.exportTurtle(toDefinition(workspace),model);if(!syncSemanticGraph(workspace,model))return turtle;
   try {String persisted=graphStore.readGraph(id);return persisted==null?turtle:persisted;}catch(RuntimeException ex){log.warn("Could not read TDB2 graph for ontology {}; returning generated RDF",id,ex);return turtle;}
  }
- public OntologyModel importTurtle(UUID id,String turtle){var workspace=find(id);var model=engine.importTurtle(toDefinition(workspace),turtle);workspace.updateModelJson(writeModel(model));var saved=repository.saveAndFlush(workspace);syncSemanticGraph(saved,model);return model;}
+ @Transactional
+ public OntologyModel importTurtle(UUID id,String turtle){var workspace=find(id);var model=engine.importTurtle(toDefinition(workspace),turtle);workspace.updateModelJson(writeModel(model));var saved=repository.saveAndFlush(workspace);syncSemanticGraph(saved,model);audit.record(id,"IMPORT","{}");return model;}
  public ShaclValidationResult validate(UUID id,String shapesTurtle,String dataTurtle){find(id);return validator.validate(shapesTurtle,dataTurtle);}
 
  /** Rebuilds TDB2 projections from the PostgreSQL source of truth after application startup. */
