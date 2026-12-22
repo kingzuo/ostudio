@@ -21,13 +21,13 @@ jobs:
     steps:
       - name: Validate deployment secrets
         env:
-          SSH_HOST: ${{ secrets.ALIYUN_HOST }}
-          SSH_USER: ${{ secrets.ALIYUN_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.ALIYUN_SSH_KEY }}
+          ALIYUN_HOST: ${{ secrets.ALIYUN_HOST }}
+          ALIYUN_USER: ${{ secrets.ALIYUN_USER }}
+          ALIYUN_SSH_KEY: ${{ secrets.ALIYUN_SSH_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
           set -eu
-          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS; do
+          for name in ALIYUN_HOST ALIYUN_USER ALIYUN_SSH_KEY SSH_KNOWN_HOSTS; do
             if [ -z "${!name}" ]; then
               echo "::error::Missing required repository secret: $name"
               exit 1
@@ -36,9 +36,9 @@ jobs:
 
       - name: Deploy main to production host
         env:
-          SSH_HOST: ${{ secrets.ALIYUN_HOST }}
-          SSH_USER: ${{ secrets.ALIYUN_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.ALIYUN_SSH_KEY }}
+          ALIYUN_HOST: ${{ secrets.ALIYUN_HOST }}
+          ALIYUN_USER: ${{ secrets.ALIYUN_USER }}
+          ALIYUN_SSH_KEY: ${{ secrets.ALIYUN_SSH_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           SSH_PORT: ${{ secrets.SSH_PORT }}
         run: |
@@ -46,7 +46,7 @@ jobs:
           key_file="$(mktemp)"
           known_hosts_file="$(mktemp)"
           trap 'rm -f "$key_file" "$known_hosts_file"' EXIT
-          printf '%s\\n' "$SSH_PRIVATE_KEY" > "$key_file"
+          printf '%s\\n' "$ALIYUN_SSH_KEY" > "$key_file"
           printf '%s\\n' "$SSH_KNOWN_HOSTS" > "$known_hosts_file"
           chmod 600 "$key_file" "$known_hosts_file"
           port="${SSH_PORT:-22}"
@@ -55,7 +55,7 @@ jobs:
             -o IdentitiesOnly=yes \\
             -o StrictHostKeyChecking=yes \\
             -o UserKnownHostsFile="$known_hosts_file" \\
-            "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+            "$ALIYUN_USER@$ALIYUN_HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
           APP_DIR=/opt/ostudio
           REPO=https://github.com/kingzuo/ostudio.git
