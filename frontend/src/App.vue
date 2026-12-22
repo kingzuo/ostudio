@@ -207,6 +207,12 @@ async function openOntology(id: string) {
 }
 async function saveModel(): Promise<boolean> {
   if (!activeOntologyId.value) return false
+  model.value.constraints = model.value.constraints
+    .filter(constraint => model.value.properties.some(property => property.uri === constraint.targetPropertyUri))
+    .map(constraint => {
+      const property = model.value.properties.find(item => item.uri === constraint.targetPropertyUri)!
+      return { ...constraint, targetClassUri: property.domainUri }
+    })
   busy.value = true; errorMessage.value = ''
   try {
     model.value = await request<OntologyModel>(`/api/ontologies/${activeOntologyId.value}/model`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(model.value) })
