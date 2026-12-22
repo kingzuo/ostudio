@@ -8,6 +8,7 @@ import io.ostudio.ontology.engine.OntologyEnginePort;
 import io.ostudio.ontology.engine.OntologyGraphStorePort;
 import io.ostudio.ontology.engine.OntologyValidationPort;
 import io.ostudio.ontology.engine.ShaclValidationResult;
+import io.ostudio.ontology.engine.UomConstraintShaclAdapter;
 import io.ostudio.ontology.persistence.OntologyWorkspaceEntity;
 import io.ostudio.ontology.persistence.OntologyWorkspaceRepository;
 import java.util.List;
@@ -27,6 +28,7 @@ public class OntologyService {
  private final ObjectMapper objectMapper;
  private final OntologyEnginePort engine;
  private final OntologyValidationPort validator;
+ private final UomConstraintShaclAdapter constraintAdapter;
  private final OntologyGraphStorePort graphStore;
  private final AuditService audit;
 
@@ -53,7 +55,7 @@ public class OntologyService {
  }
  @Transactional
  public OntologyModel importTurtle(UUID id,String turtle){var workspace=find(id);var model=engine.importTurtle(toDefinition(workspace),turtle);workspace.updateModelJson(writeModel(model));var saved=repository.saveAndFlush(workspace);syncSemanticGraph(saved,model);audit.record(id,"IMPORT","{}");return model;}
- public ShaclValidationResult validate(UUID id,String shapesTurtle,String dataTurtle){find(id);return validator.validate(shapesTurtle,dataTurtle);}
+ public ShaclValidationResult validate(UUID id,String shapesTurtle,String dataTurtle){find(id);return validator.validate(shapesTurtle,dataTurtle);}\n public ShaclValidationResult validateUomConstraints(UUID id,String dataTurtle){\n  OntologyModel model=readModel(find(id));\n  return validator.validate(constraintAdapter.toShapesTurtle(model),dataTurtle);\n }
 
  /** Rebuilds TDB2 projections from the PostgreSQL source of truth after application startup. */
  @EventListener(ApplicationReadyEvent.class)
