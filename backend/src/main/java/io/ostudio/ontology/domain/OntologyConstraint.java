@@ -32,7 +32,7 @@ public record OntologyConstraint(
         severity = severity == null ? ConstraintSeverity.VIOLATION : severity;
         definition = normalize(definition);
         message = normalize(message);
-        parameters = parameters == null ? Map.of() : Map.copyOf(parameters);
+        parameters = parameters == null ? Map.of() : parameters.entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> entry.getValue() == null ? "" : entry.getValue().trim()));
         examples = examples == null ? java.util.List.of() : examples.stream()
                 .filter(value -> value != null && !value.isBlank()).map(String::trim).distinct().toList();
         validateParameters(kind, parameters);
@@ -63,7 +63,7 @@ public record OntologyConstraint(
     private static void positiveInteger(Map<String, String> parameters, String key) {
         String value = required(parameters, key);
         try {
-            if (Integer.parseInt(value) < (key.equals("value") ? 0 : 0)) throw new NumberFormatException();
+            if (Integer.parseInt(value) < 0) throw new NumberFormatException();
         } catch (NumberFormatException ex) {
             throw new IllegalArgumentException("Constraint parameter " + key + " must be a non-negative integer", ex);
         }
