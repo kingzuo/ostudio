@@ -22,6 +22,10 @@ const busy = ref(false)
 const errorMessage = ref('')
 const selected = ref<{ type: 'class' | 'property'; id: string } | null>(null)
 const dialog = ref<'class' | 'property' | null>(null)
+const validationDialog = ref(false)
+const shapesTurtle = ref('')
+const dataTurtle = ref('')
+const validationResult = ref<{ conforms: boolean; reportTurtle: string } | null>(null)
 const draftClass = ref({ label: '', comment: '', localName: '' })
 const draftProperty = ref({ label: '', comment: '', localName: '', kind: 'OBJECT' as 'DATATYPE' | 'OBJECT', domainUri: '', rangeUri: '' })
 
@@ -123,6 +127,13 @@ function removeSelected() {
   selected.value = null
   void saveModel()
 }
+async function validateData() {
+  if (!activeOntologyId.value || !shapesTurtle.value.trim() || !dataTurtle.value.trim()) return
+  busy.value = true; errorMessage.value = ''; validationResult.value = null
+  try { validationResult.value = await request<{ conforms: boolean; reportTurtle: string }>(`/api/ontologies/${activeOntologyId.value}/validate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shapesTurtle: shapesTurtle.value, dataTurtle: dataTurtle.value }) }) }
+  catch (e) { setError(e instanceof Error ? e.message : t('validationFailed')) }
+  finally { busy.value = false }
+}
 function chooseImport() { (document.getElementById('turtle-import') as HTMLInputElement | null)?.click() }
 async function importTurtle(event: Event) {
  const input=event.target as HTMLInputElement; const file=input.files?.[0]; if(!file||!activeOntologyId.value)return;
@@ -151,7 +162,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <el-tag :type="apiStatus === 'connected' || apiStatus === 'saved' ? 'success' : 'info'" effect="plain">{{ t(apiStatus) }}</el-tag>
         <el-button :disabled="!activeOntologyId" :loading="busy" @click="saveModel">{{ t('saveModel') }}</el-button>
         <input id="turtle-import" type="file" accept=".ttl,.turtle,text/turtle" hidden @change="importTurtle" />
-        <el-button :disabled="!activeOntologyId" @click="chooseImport">{{ t('importTurtle') }}</el-button>
+        <el-button :disabled="!activeOntologyId" @click="chooseImport">{{ t('importTurtle') }}</el-button><el-button :disabled="!activeOntologyId" @click="validationDialog = true">{{ t('validateData') }}</el-button>
         <el-button type="primary" :disabled="!activeOntologyId" @click="exportTurtle">{{ t('exportTurtle') }}</el-button>
       </div>
     </header>
@@ -224,6 +235,15 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       </aside>
     </div>
     <el-alert v-if="errorMessage" class="error-toast" :title="errorMessage" type="error" show-icon closable @close="errorMessage = ''" />
+    <el-dialog v-model="validationDialog" :title="t('validateData')" width="760px">
+      <el-form label-position="top">
+        <el-form-item :label="t('shaclShapes')"><el-input v-model="shapesTurtle" type="textarea" :rows="7" :placeholder="t('shaclShapesHint')" /></el-form-item>
+        <el-form-item :label="t('dataGraph')"><el-input v-model="dataTurtle" type="textarea" :rows="7" :placeholder="t('dataGraphHint')" /></el-form-item>
+      </el-form>
+      <el-alert v-if="validationResult" :title="validationResult.conforms ? t('validationPassed') : t('validationFailed')" :type="validationResult.conforms ? 'success' : 'error'" show-icon :closable="false" />
+      <pre v-if="validationResult" class="validation-report">{{ validationResult.reportTurtle }}</pre>
+      <template #footer><el-button @click="validationDialog = false">{{ t('cancel') }}</el-button><el-button type="primary" :loading="busy" :disabled="!shapesTurtle.trim() || !dataTurtle.trim()" @click="validateData">{{ t('runValidation') }}</el-button></template>
+    </el-dialog>
     <el-dialog v-model="dialog" :title="dialog === 'class' ? t('addClass') : t('addProperty')" width="480px">
       <el-form v-if="dialog === 'class'" label-position="top">
         <el-form-item :label="t('classLabel')" required><el-input v-model="draftClass.label" :placeholder="t('equipmentExample')" /></el-form-item>
