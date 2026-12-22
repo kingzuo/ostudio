@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { VueFlow, type Node, type Edge } from '@vue-flow/core'
 import type { Connection, NodeMouseEvent } from '@vue-flow/core'
 
@@ -128,7 +128,6 @@ async function exportTurtle() {
     const a = document.createElement('a'); a.href = url; a.download = 'ontology.ttl'; a.click(); URL.revokeObjectURL(url)
   } catch (e) { setError(e instanceof Error ? e.message : 'Export failed') }
 }
-watch(() => selectedClass.value, cls => { if (cls) selected.value = { type: 'class', id: cls.id } })
 onMounted(() => { void loadOntologies() })
 </script>
 
