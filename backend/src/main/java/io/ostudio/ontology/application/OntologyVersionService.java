@@ -67,9 +67,25 @@ public class OntologyVersionService {
  @Transactional(readOnly=true)
  public OntologyVersionComparison compare(UUID ontologyId,UUID fromId,UUID toId){
   ensureWorkspace(ontologyId);var from=findVersion(ontologyId,fromId);var to=findVersion(ontologyId,toId);
+  OntologyModel before = readModel(from.getSnapshotJson());
+  OntologyModel after = readModel(to.getSnapshotJson());
   return new OntologyVersionComparison(toSummary(from),toSummary(to),
-      compareItems(readModel(from.getSnapshotJson()).classes(),readModel(to.getSnapshotJson()).classes(),OntologyClass::uri,(a,b)->a.uri().equals(b.uri())&&a.label().equals(b.label())&&a.comment().equals(b.comment())&&Objects.equals(a.superClassUri(),b.superClassUri())),
-      compareItems(readModel(from.getSnapshotJson()).properties(),readModel(to.getSnapshotJson()).properties(),OntologyProperty::uri,(a,b)->a.uri().equals(b.uri())&&a.label().equals(b.label())&&a.comment().equals(b.comment())&&a.kind()==b.kind()&&a.domainUri().equals(b.domainUri())&&a.rangeUri().equals(b.rangeUri())));
+      compareItems(before.classes(),after.classes(),OntologyClass::uri,OntologyVersionService::sameClass),
+      compareItems(before.properties(),after.properties(),OntologyProperty::uri,OntologyVersionService::sameProperty));
+ }
+ private static boolean sameClass(OntologyClass a, OntologyClass b) {
+  return a.id().equals(b.id()) && a.uri().equals(b.uri()) && a.label().equals(b.label())
+      && a.comment().equals(b.comment()) && Objects.equals(a.superClassUri(),b.superClassUri())
+      && a.definition().equals(b.definition()) && a.synonyms().equals(b.synonyms())
+      && a.scope().equals(b.scope()) && a.examples().equals(b.examples());
+ }
+ private static boolean sameProperty(OntologyProperty a, OntologyProperty b) {
+  return a.id().equals(b.id()) && a.uri().equals(b.uri()) && a.label().equals(b.label())
+      && a.comment().equals(b.comment()) && a.kind()==b.kind()
+      && a.domainUri().equals(b.domainUri()) && a.rangeUri().equals(b.rangeUri())
+      && a.characteristics().equals(b.characteristics()) && Objects.equals(a.inverseOfUri(),b.inverseOfUri())
+      && a.definition().equals(b.definition()) && a.synonyms().equals(b.synonyms())
+      && a.scope().equals(b.scope()) && a.examples().equals(b.examples());
  }
  @Transactional
  public OntologyModel restore(UUID ontologyId,UUID versionId){

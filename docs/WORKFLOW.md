@@ -19,8 +19,6 @@ Any actual UOM content change while the workspace is not in `DRAFT` invalidates 
 - `POST /api/ontologies/{id}/workflow/review` with `{"approved":true,"comment":"..." }` or `{"approved":false,"comment":"Reason"}`
 - `POST /api/ontologies/{id}/versions` is accepted only after approval.
 
-Flyway migration `V3__add_ontology_review_workflow.sql` adds workflow state and timestamps. Existing workspaces migrate as `DRAFT`.
+## Security and audit
 
-## Current security boundary
-
-This is a workflow MVP, not a security boundary. Authentication, role-based authorization, reviewer/author separation, and durable per-action audit history are not implemented yet. The review endpoints must remain behind a trusted network boundary until the identity and authorization layer is delivered. The next governance increment should add identities, roles, audit events, and enforce reviewer permissions server-side.
+Authentication, role-based authorization, user administration and durable audit events are present in the current MVP. Review endpoints use authenticated identities and the service enforces submitter/reviewer separation. This is an evolving governance implementation; deployment-specific authorization policies and operational hardening still require review.
