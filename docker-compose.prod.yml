@@ -1,0 +1,71 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ostudio-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ostudio
+      POSTGRES_USER: ostudio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ostudio-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ostudio -d ostudio"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [ostudio]
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: ostudio-backend:latest
+    container_name: ostudio-backend
+    restart: unless-stopped
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/ostudio
+      DB_USERNAME: ostudio
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      TDB2_LOCATION: /app/data/tdb2
+      OSTUDIO_BOOTSTRAP_ADMIN_USERNAME: ${OSTUDIO_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      OSTUDIO_BOOTSTRAP_ADMIN_PASSWORD: ${OSTUDIO_BOOTSTRAP_ADMIN_PASSWORD:?Set OSTUDIO_BOOTSTRAP_ADMIN_PASSWORD in .env}
+    volumes:
+      - ostudio-tdb2-data:/app/data/tdb2
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 10
+    networks: [ostudio]
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: ostudio-frontend:latest
+    container_name: ostudio-frontend
+    restart: unless-stopped
+    ports:
+      - "${OSTUDIO_HTTP_PORT:-80}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    networks: [ostudio]
+
+networks:
+  ostudio:
+    driver: bridge
+
+volumes:
+  ostudio-postgres-data:
+  ostudio-tdb2-data:
