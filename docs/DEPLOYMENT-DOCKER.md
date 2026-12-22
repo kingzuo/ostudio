@@ -96,11 +96,11 @@ The deployment workflow initializes the Git repository inside `/opt/ostudio` whe
 
 Add these Actions repository secrets:
 
-- `SSH_HOST`: production host name or IP address.
-- `SSH_USER`: dedicated deployment account.
-- `SSH_PORT`: SSH port (optional; defaults to `22`).
-- `SSH_PRIVATE_KEY`: private key corresponding to the deployment account's authorized public key.
+- `ALIYUN_HOST`: production host name or IP address.
+- `ALIYUN_USER`: SSH deployment account (currently configured as `root`; a dedicated non-root account is recommended).
+- `ALIYUN_SSH_KEY`: private key corresponding to the account's authorized public key.
 - `SSH_KNOWN_HOSTS`: verified known-hosts entry for the host (include the port form `[host]:port` when using a non-default port).
+- `SSH_PORT`: SSH port (optional; defaults to `22`).
 
 The workflow uses strict SSH host-key checking. It never uses a password or disables host verification. The deployment account must be able to run Docker commands without an interactive password prompt.
 
