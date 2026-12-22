@@ -25,6 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class OntologyService {
  private static final Logger log=LoggerFactory.getLogger(OntologyService.class);
  private final OntologyWorkspaceRepository repository;
+ private final OntologyDependencyRepository dependencies;
+ private final OntologyVersionRepository versions;
  private final ObjectMapper objectMapper;
  private final OntologyEnginePort engine;
  private final OntologyValidationPort validator;
@@ -32,8 +34,8 @@ public class OntologyService {
  private final OntologyGraphStorePort graphStore;
  private final AuditService audit;
 
- public OntologyService(OntologyWorkspaceRepository repository,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyValidationPort validator,OntologyGraphStorePort graphStore,AuditService audit,UomConstraintShaclAdapter constraintAdapter){
-  this.repository=repository;this.objectMapper=objectMapper;this.engine=engine;this.validator=validator;this.graphStore=graphStore;this.audit=audit;this.constraintAdapter=constraintAdapter;
+ public OntologyService(OntologyWorkspaceRepository repository,OntologyDependencyRepository dependencies,OntologyVersionRepository versions,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyValidationPort validator,OntologyGraphStorePort graphStore,AuditService audit,UomConstraintShaclAdapter constraintAdapter){
+  this.repository=repository;this.dependencies=dependencies;this.versions=versions;this.objectMapper=objectMapper;this.engine=engine;this.validator=validator;this.graphStore=graphStore;this.audit=audit;this.constraintAdapter=constraintAdapter;
  }
  @Transactional
  public OntologyDefinition create(String name,String namespace,String description){
@@ -43,6 +45,16 @@ public class OntologyService {
  }
  public List<OntologyDefinition> list(){return repository.findAll(Sort.by(Sort.Direction.DESC,"updatedAt")).stream().map(this::toDefinition).toList();}
  public OntologyDefinition get(UUID id){return toDefinition(find(id));}
+ @Transactional
+ public void delete(UUID id){
+  var workspace=find(id);
+  if(dependencies.existsByTargetOntologyId(id))throw new IllegalStateException("This ontology is referenced by another ontology and cannot be deleted");
+  audit.record(id,"DELETE","{}");
+  dependencies.deleteAllBySourceOntologyId(id);
+  versions.deleteAllByOntologyId(id);
+  graphStore.removeGraph(id);
+  repository.delete(workspace);
+ }
  public OntologyModel getModel(UUID id){return readModel(find(id));}
  @Transactional
  public OntologyModel replaceModel(UUID id,OntologyModel model){
