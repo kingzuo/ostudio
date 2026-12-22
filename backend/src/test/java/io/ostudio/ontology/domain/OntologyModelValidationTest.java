@@ -97,7 +97,7 @@ class OntologyModelValidationTest {
     }
 
     @Test
-    void rejectsInversePropertyWithIncorrectDomainAndRange() {
+    void allowsInversePropertiesWithoutForcingExactDomainRangeMirroring() {
         var asset = ontologyClass("asset", "Asset", null);
         var site = ontologyClass("site", "Site", null);
         var region = ontologyClass("region", "Region", null);
@@ -106,8 +106,8 @@ class OntologyModelValidationTest {
         var containsAsset = new OntologyProperty("containsAsset", NS + "containsAsset", "Contains asset", "",
                 PropertyKind.OBJECT, region.uri(), asset.uri());
 
-        assertThrows(IllegalArgumentException.class,
-                () -> new OntologyModel(List.of(asset, site, region), List.of(locatedAt, containsAsset)));
+        // OWL domain/range axioms infer types; they are not database-style hard constraints.
+        assertDoesNotThrow(() -> new OntologyModel(List.of(asset, site, region), List.of(locatedAt, containsAsset)));
     }
 
     @Test
