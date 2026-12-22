@@ -43,6 +43,7 @@ const busy = ref(false)
 const errorMessage = ref('')
 const selected = ref<{ type: 'class' | 'property'; id: string } | null>(null)
 const dialog = ref<'class' | 'property' | null>(null)
+const dialogVisible = ref(false)
 const validationDialog = ref(false)
 const constraintDialog = ref(false)
 const draftConstraint = ref({ label: '', localName: '', kind: 'REQUIRED' as ConstraintKind, severity: 'VIOLATION' as 'INFO' | 'WARNING' | 'VIOLATION', parameter: '', message: '' })
@@ -203,6 +204,25 @@ async function createOntology() {
   } catch (e) { setError(e instanceof Error ? e.message : 'createOntologyFailed') }
   finally { busy.value = false }
 }
+async function deleteOntology() {
+  const id = activeOntologyId.value
+  if (!id || currentRole.value !== 'ADMIN') return
+  if (!window.confirm(t('deleteOntologyConfirm') + '\n' + ontologyName.value)) return
+  busy.value = true
+  try {
+    await request<{ deleted: boolean }>('/api/ontologies/' + id, { method: 'DELETE' })
+    localStorage.removeItem(canvasStorageKey(id))
+    ontologies.value = ontologies.value.filter(item => item.id !== id)
+    activeOntologyId.value = ''
+    selected.value = null
+    model.value = { classes: [], properties: [], constraints: [] }
+    workflow.value = { ontologyId: '', status: 'DRAFT', reviewComment: null, submittedAt: null, reviewedAt: null }
+    if (ontologies.value.length) await openOntology(ontologies.value[0].id)
+    else { ontologyName.value = ''; namespace.value = 'https://example.org/'; canvasPositions.value = {} }
+    apiStatus.value = 'saved'
+  } catch (e) { setError(e instanceof Error ? e.message : t('deleteOntologyFailed')) }
+  finally { busy.value = false }
+}
 async function openOntology(id: string) {
   activeOntologyId.value = id
   loadCanvasLayout(id)
@@ -257,33 +277,40 @@ async function removeConstraint(id: string) {
   model.value.constraints = previous.filter(item => item.id !== id)
   if (!await saveModel()) model.value.constraints = previous
 }
-function openClassDialog() { draftClass.value = { label: '', comment: '', localName: '' }; dialog.value = 'class' }
-function addClass() {
-  const local = draftClass.value.localName.trim() || draftClass.value.label.trim().replace(/\s+/g, '')
-  if (!draftClass.value.label.trim() || !local) return
+function openClassDialog() { draftClass.value = { label: '', comment: '', localName: '' }; dialog.value = 'class'; dialogVisible.value = true }
+async function addClass() {
+  const label = draftClass.value.label.trim()
+  const local = draftClass.value.localName.trim() || label.replace(/\s+/g, '')
+  if (!label || !local) { setError(`${t('classLabel')} is required`); return }
   const uri = makeUri(local)
   if (model.value.classes.some(c => c.uri === uri)) { setError(t('classUriExists')); return }
-  model.value.classes.push({ id: newId(), uri, label: draftClass.value.label.trim(), comment: draftClass.value.comment, superClassUri: null, definition: '', synonyms: [], scope: '', examples: [] })
-  selected.value = { type: 'class', id: model.value.classes.at(-1)!.id }
-  dialog.value = null
-  void saveModel()
+  const previousClasses = model.value.classes
+  const previousSelected = selected.value
+  const item: OntologyClass = { id: newId(), uri, label, comment: draftClass.value.comment, superClassUri: null, definition: '', synonyms: [], scope: '', examples: [] }
+  model.value = { ...model.value, classes: [...previousClasses, item] }
+  selected.value = { type: 'class', id: item.id }
+  if (await saveModel()) { dialogVisible.value = false; dialog.value = null }
+  else { model.value = { ...model.value, classes: previousClasses }; selected.value = previousSelected }
 }
 function openPropertyDialog() {
   if (model.value.classes.length < 1) { setError(t('createClassFirst')); return }
   draftProperty.value = { label: '', comment: '', localName: '', kind: 'OBJECT', domainUri: model.value.classes[0].uri, rangeUri: model.value.classes[Math.min(1, model.value.classes.length - 1)].uri }
   dialog.value = 'property'
+  dialogVisible.value = true
 }
-function addProperty() {
+async function addProperty() {
   const local = draftProperty.value.localName.trim() || draftProperty.value.label.trim().replace(/\s+/g, '')
-  if (!draftProperty.value.label.trim() || !local || !draftProperty.value.domainUri || !draftProperty.value.rangeUri) return
+  if (!draftProperty.value.label.trim() || !local || !draftProperty.value.domainUri || !draftProperty.value.rangeUri) { setError('Please complete all required property fields'); return }
   if (draftProperty.value.kind === 'OBJECT' && draftProperty.value.domainUri === draftProperty.value.rangeUri) { setError(t('differentDomainRange')); return }
   const uri = makeUri(local)
   if (model.value.properties.some(p => p.uri === uri)) { setError(t('propertyUriExists')); return }
   const item: OntologyProperty = { id: newId(), uri, label: draftProperty.value.label.trim(), comment: draftProperty.value.comment, kind: draftProperty.value.kind, domainUri: draftProperty.value.domainUri, rangeUri: draftProperty.value.rangeUri, characteristics: [], inverseOfUri: null, definition: '', synonyms: [], scope: '', examples: [] }
-  model.value.properties.push(item)
+  const previousProperties = model.value.properties
+  const previousSelected = selected.value
+  model.value = { ...model.value, properties: [...previousProperties, item] }
   selected.value = { type: 'property', id: item.id }
-  dialog.value = null
-  void saveModel()
+  if (await saveModel()) { dialogVisible.value = false; dialog.value = null }
+  else { model.value = { ...model.value, properties: previousProperties }; selected.value = previousSelected }
 }
 function selectNode(event: NodeMouseEvent) { selected.value = { type: 'class', id: event.node.id } }
 function selectEdge(event: { edge: Edge }) {
@@ -609,6 +636,24 @@ async function exportTurtle() {
     const a = document.createElement('a'); a.href = url; a.download = 'ontology.ttl'; a.click(); URL.revokeObjectURL(url)
   } catch (e) { setError(e instanceof Error ? e.message : t('exportFailed')) }
 }
+function handleMenuSelect(key: string) {
+  switch (key) {
+    case 'model:add-class': openClassDialog(); break
+    case 'model:add-property': openPropertyDialog(); break
+    case 'model:save': void saveModel(); break
+    case 'model:import': chooseImport(); break
+    case 'model:export': void exportTurtle(); break
+    case 'semantic:dependencies': void openDependencyDialog(); break
+    case 'semantic:view': void openSemanticView(); break
+    case 'semantic:validate': validationDialog.value = true; break
+    case 'semantic:reason': reasoningDialog.value = true; break
+    case 'governance:versions': void openVersionDialog(); break
+    case 'governance:audit': void openAuditDialog(); break
+    case 'governance:submit': void submitForReview(); break
+    case 'governance:approve': void reviewDraft(true); break
+    case 'governance:reject': void reviewDraft(false); break
+  }
+}
 onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale)||'zh-CN'; void verifySession() })
 </script>
 
@@ -616,26 +661,34 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
   <div class="app-shell">
     <header class="topbar">
       <div class="brand"><div class="brand-mark">O</div><div><strong>OStudio</strong><small>Enterprise Ontology Studio</small></div></div>
+      <el-menu class="main-nav" mode="horizontal" :ellipsis="true" @select="handleMenuSelect">
+        <el-sub-menu index="modeling"><template #title>{{ t('menuModeling') }}</template>
+          <el-menu-item index="model:add-class" :disabled="!activeOntologyId || !['ADMIN','MODELER'].includes(currentRole)">{{ t('addClass') }}</el-menu-item>
+          <el-menu-item index="model:add-property" :disabled="!activeOntologyId || !['ADMIN','MODELER'].includes(currentRole)">{{ t('addProperty') }}</el-menu-item>
+          <el-menu-item index="model:save" :disabled="!activeOntologyId || !['ADMIN','MODELER'].includes(currentRole)">{{ t('saveModel') }}</el-menu-item>
+          <el-menu-item index="model:import" :disabled="!activeOntologyId || !['ADMIN','MODELER'].includes(currentRole)">{{ t('importTurtle') }}</el-menu-item>
+          <el-menu-item index="model:export" :disabled="!activeOntologyId">{{ t('exportTurtle') }}</el-menu-item>
+        </el-sub-menu>
+        <el-sub-menu index="semantic"><template #title>{{ t('menuSemantic') }}</template>
+          <el-menu-item index="semantic:dependencies" :disabled="!activeOntologyId">{{ t('dependencies') }}</el-menu-item>
+          <el-menu-item index="semantic:view" :disabled="!activeOntologyId">{{ t('semanticView') }}</el-menu-item>
+          <el-menu-item index="semantic:validate" :disabled="!activeOntologyId">{{ t('validateData') }}</el-menu-item>
+          <el-menu-item index="semantic:reason" :disabled="!activeOntologyId">{{ t('runReasoning') }}</el-menu-item>
+        </el-sub-menu>
+        <el-sub-menu index="governance"><template #title>{{ t('menuGovernance') }}</template>
+          <el-menu-item index="governance:versions" :disabled="!activeOntologyId">{{ t('versions') }}</el-menu-item>
+          <el-menu-item index="governance:audit" :disabled="!activeOntologyId">{{ t('auditTimeline') }}</el-menu-item>
+          <el-menu-item v-if="['ADMIN','MODELER'].includes(currentRole)" index="governance:submit" :disabled="!activeOntologyId || !['DRAFT','REJECTED'].includes(workflow.status)">{{ t('submitReview') }}</el-menu-item>
+          <el-menu-item v-if="['ADMIN','REVIEWER'].includes(currentRole) && workflow.status === 'IN_REVIEW'" index="governance:approve">{{ t('approve') }}</el-menu-item>
+          <el-menu-item v-if="['ADMIN','REVIEWER'].includes(currentRole) && workflow.status === 'IN_REVIEW'" index="governance:reject">{{ t('reject') }}</el-menu-item>
+        </el-sub-menu>
+      </el-menu>
       <div class="top-actions">
         <el-select :model-value="locale" size="small" class="language-select" @change="setLocale"><el-option label="简体中文" value="zh-CN" /><el-option label="English" value="en-US" /></el-select>
         <el-tag :type="apiStatus === 'connected' || apiStatus === 'saved' ? 'success' : 'info'" effect="plain">{{ t(apiStatus) }}</el-tag>
         <el-tag v-if="currentUser" effect="plain">{{ currentUser }} · {{ t('role' + currentRole) }}</el-tag>
         <el-button v-if="currentRole === 'ADMIN'" text @click="openAdminDialog">{{ t('userManagement') }}</el-button>
         <el-button v-if="currentUser" text @click="logout">{{ t('logout') }}</el-button>
-        <el-tag effect="plain" :type="workflow.status === 'APPROVED' ? 'success' : workflow.status === 'REJECTED' ? 'danger' : workflow.status === 'IN_REVIEW' ? 'warning' : 'info'">{{ t('workflow' + workflow.status) }}</el-tag>
-        <el-button v-if="['ADMIN','MODELER'].includes(currentRole) && (workflow.status === 'DRAFT' || workflow.status === 'REJECTED')" :disabled="!activeOntologyId" :loading="busy" @click="submitForReview">{{ t('submitReview') }}</el-button>
-        <template v-if="currentRole === 'ADMIN' || currentRole === 'REVIEWER'"><template v-if="workflow.status === 'IN_REVIEW'">
-          <el-button type="success" :loading="busy" @click="reviewDraft(true)">{{ t('approve') }}</el-button>
-          <el-button type="danger" plain :loading="busy" @click="reviewDraft(false)">{{ t('reject') }}</el-button>
-        </template></template>
-        <el-button :disabled="!activeOntologyId" @click="openDependencyDialog">{{ t('dependencies') }}</el-button>
-        <el-button :disabled="!activeOntologyId" @click="openSemanticView">{{ t('semanticView') }}</el-button>
-        <el-button :disabled="!activeOntologyId" @click="openVersionDialog">{{ t('versions') }}</el-button>
-        <el-button :disabled="!activeOntologyId" @click="openAuditDialog">{{ t('auditTimeline') }}</el-button>
-        <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" :disabled="!activeOntologyId" :loading="busy" @click="saveModel">{{ t('saveModel') }}</el-button>
-        <input id="turtle-import" type="file" accept=".ttl,.turtle,text/turtle" hidden @change="importTurtle" />
-        <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" :disabled="!activeOntologyId" @click="chooseImport">{{ t('importTurtle') }}</el-button><el-button v-if="['ADMIN','MODELER','REVIEWER'].includes(currentRole)" :disabled="!activeOntologyId" @click="validationDialog = true">{{ t('validateData') }}</el-button><el-button :disabled="!activeOntologyId" :loading="busy" @click="reasoningDialog = true">{{ t('runReasoning') }}</el-button>
-        <el-button type="primary" :disabled="!activeOntologyId" @click="exportTurtle">{{ t('exportTurtle') }}</el-button>
       </div>
     </header>
     <div class="workspace">
@@ -646,6 +699,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <el-select v-model="activeOntologyId" :placeholder="t('selectOntology')" class="full-width" @change="openOntology">
           <el-option v-for="o in ontologies" :key="o.id" :label="o.name" :value="o.id" />
         </el-select>
+        <el-button v-if="currentRole === 'ADMIN'" type="danger" plain class="full-width delete-ontology-button" :disabled="!activeOntologyId" :loading="busy" @click="deleteOntology">{{ t('deleteOntology') }}</el-button>
         <div class="create-panel">
           <el-input v-model="ontologyName" :placeholder="t('ontologyName')" />
           <el-input v-model="namespace" :placeholder="t('namespaceUri')" />
@@ -931,7 +985,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <el-alert v-if="authError" :title="authError" type="error" :closable="false" />
       <template #footer><el-button type="primary" :loading="busy" :disabled="!loginUsername.trim() || !loginPassword" @click="authenticate">{{ t('login') }}</el-button></template>
     </el-dialog>
-    <el-dialog v-model="dialog" :title="dialog === 'class' ? t('addClass') : t('addProperty')" width="480px">
+    <el-dialog v-model="dialogVisible" :title="dialog === 'class' ? t('addClass') : t('addProperty')" width="480px">
       <el-form v-if="dialog === 'class'" label-position="top">
         <el-form-item :label="t('classLabel')" required><el-input v-model="draftClass.label" :placeholder="t('equipmentExample')" /></el-form-item>
         <el-form-item :label="t('uriLocalName')"><el-input v-model="draftClass.localName" :placeholder="t('equipmentOptional')" /></el-form-item>
@@ -945,7 +999,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <el-form-item :label="t('range')"><el-select v-if="draftProperty.kind === 'OBJECT'" v-model="draftProperty.rangeUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select><el-select v-else v-model="draftProperty.rangeUri" class="full-width"><el-option v-for="d in ['string','integer','decimal','boolean','date','dateTime']" :key="d" :label="'xsd:' + d" :value="'http://www.w3.org/2001/XMLSchema#' + d" /></el-select></el-form-item>
         <el-form-item :label="t('comment')"><el-input v-model="draftProperty.comment" type="textarea" /></el-form-item>
       </el-form>
-      <template #footer><el-button @click="dialog = null">{{ t('cancel') }}</el-button><el-button type="primary" @click="dialog === 'class' ? addClass() : addProperty()">{{ t('create') }}</el-button></template>
+      <template #footer><el-button :disabled="busy" @click="dialogVisible = false; dialog = null">{{ t('cancel') }}</el-button><el-button type="primary" :loading="busy" :disabled="busy" @click="dialog === 'class' ? addClass() : addProperty()">{{ t('create') }}</el-button></template>
     </el-dialog>
   </div>
 </template>

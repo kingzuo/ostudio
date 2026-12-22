@@ -29,6 +29,12 @@ public class Tdb2OntologyGraphStore implements OntologyGraphStorePort {
    finally {dataset.end();}
   } finally {incoming.close();}
  }
+ @Override public void removeGraph(UUID ontologyId){
+  dataset.begin(ReadWrite.WRITE);
+  try {dataset.removeNamedModel(graphUri(ontologyId));dataset.commit();}
+  catch(RuntimeException ex){dataset.abort();throw ex;}
+  finally {dataset.end();}
+ }
  @Override public String readGraph(UUID ontologyId){
   dataset.begin(ReadWrite.READ);
   try {

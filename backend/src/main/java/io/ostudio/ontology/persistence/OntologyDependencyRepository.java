@@ -11,4 +11,5 @@ public interface OntologyDependencyRepository extends JpaRepository<OntologyDepe
     Optional<OntologyDependencyEntity> findByIdAndSourceOntologyId(UUID id, UUID sourceOntologyId);
     boolean existsBySourceOntologyIdAndTargetOntologyId(UUID sourceOntologyId, UUID targetOntologyId);
     boolean existsByTargetOntologyId(UUID targetOntologyId);
+    void deleteAllBySourceOntologyId(UUID sourceOntologyId);
 }

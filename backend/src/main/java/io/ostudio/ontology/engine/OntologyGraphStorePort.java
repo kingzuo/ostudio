@@ -6,4 +6,5 @@ import java.util.UUID;
 public interface OntologyGraphStorePort {
  void replaceGraph(UUID ontologyId,String turtle);
  String readGraph(UUID ontologyId);
+ default void removeGraph(UUID ontologyId) {}
 }
