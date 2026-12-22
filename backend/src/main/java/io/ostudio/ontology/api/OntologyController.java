@@ -9,6 +9,7 @@ import io.ostudio.ontology.domain.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
@@ -48,5 +49,5 @@ public class OntologyController {
  @GetMapping("/{id}/dependency-graph") public OntologyDependencyGraph dependencyGraph(@PathVariable UUID id){return dependencyService.graph(id);}
  @PostMapping(value="/{id}/dependencies",consumes=MediaType.APPLICATION_JSON_VALUE) public OntologyDependencyView addDependency(@PathVariable UUID id,@RequestBody OntologyDependencyService.UpsertDependencyRequest request,Authentication auth){return dependencyService.add(id,auth.getName(),request);}
  @PutMapping(value="/{id}/dependencies/{dependencyId}",consumes=MediaType.APPLICATION_JSON_VALUE) public OntologyDependencyView updateDependency(@PathVariable UUID id,@PathVariable UUID dependencyId,@RequestBody OntologyDependencyService.UpsertDependencyRequest request,Authentication auth){return dependencyService.update(id,dependencyId,auth.getName(),request);}
- @DeleteMapping("/{id}/dependencies/{dependencyId}") public void removeDependency(@PathVariable UUID id,@PathVariable UUID dependencyId){dependencyService.remove(id,dependencyId);}
+ @DeleteMapping("/{id}/dependencies/{dependencyId}") public Map<String,Boolean> removeDependency(@PathVariable UUID id,@PathVariable UUID dependencyId){dependencyService.remove(id,dependencyId);return Map.of("removed",true);}
 }

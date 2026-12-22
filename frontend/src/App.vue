@@ -12,7 +12,9 @@ type OntologyProperty = { id: string; uri: string; label: string; comment: strin
 type OntologyModel = { classes: OntologyClass[]; properties: OntologyProperty[] }
 type OntologyWorkflowStatus = { ontologyId: string; status: 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'REJECTED'; reviewComment: string | null; submittedAt: string | null; reviewedAt: string | null }
 type OntologyVersionSummary = { id: string; ontologyId: string; versionNumber: number; label: string; createdAt: string }
-type OntologyVersionSnapshot = { version: OntologyVersionSummary; model: OntologyModel }
+type OntologyVersionSnapshot = { version: OntologyVersionSummary; model: OntologyModel; dependencyManifestJson?: string }
+type OntologyDependency = { id: string; sourceOntologyId: string; targetOntologyId: string; targetOntologyName: string; targetNamespace: string; dependencyType: 'IMPORT' | 'EXTEND'; lockedVersionId: string | null; lockedVersionNumber: number | null; namespacePrefix: string | null }
+type OntologyDependencyGraph = { nodes: { id: string; name: string; namespace: string }[]; edges: { sourceOntologyId: string; targetOntologyId: string; dependencyType: 'IMPORT' | 'EXTEND'; lockedVersionId: string | null; lockedVersionNumber: number | null }[] }
 type VersionChange<T> = { type: 'ADDED' | 'REMOVED' | 'MODIFIED'; before: T | null; after: T | null }
 type OntologyVersionComparison = { fromVersion: OntologyVersionSummary; toVersion: OntologyVersionSummary; classChanges: VersionChange<OntologyClass>[]; propertyChanges: VersionChange<OntologyProperty>[] }
 type ReasonedStatement = { subject: string; predicate: string; object: string; objectType: string; datatype: string | null; language: string | null }
@@ -47,6 +49,14 @@ const reasoningDialog = ref(false)
 const reasoningDataTurtle = ref('')
 const reasoningResult = ref<ReasoningResult | null>(null)
 const versionDialog = ref(false)
+const dependencyDialog = ref(false)
+const dependencyItems = ref<OntologyDependency[]>([])
+const dependencyGraph = ref<OntologyDependencyGraph | null>(null)
+const dependencyTargetId = ref('')
+const dependencyType = ref<'IMPORT' | 'EXTEND'>('IMPORT')
+const dependencyVersionId = ref('')
+const dependencyPrefix = ref('')
+const dependencyTargetVersions = ref<OntologyVersionSummary[]>([])
 const auditDialog = ref(false)
 const auditEvents = ref<AuditEvent[]>([])
 const adminDialog = ref(false)
@@ -371,6 +381,56 @@ async function loadAuditEvents() {
   catch (e) { setError(e instanceof Error ? e.message : t('auditLoadFailed')) }
 }
 async function openAuditDialog() { auditDialog.value = true; await loadAuditEvents() }
+async function loadDependencies() {
+  if (!activeOntologyId.value) return
+  try {
+    const [items, graph] = await Promise.all([
+      request<OntologyDependency[]>('/api/ontologies/' + activeOntologyId.value + '/dependencies'),
+      request<OntologyDependencyGraph>('/api/ontologies/' + activeOntologyId.value + '/dependency-graph')
+    ])
+    dependencyItems.value = items
+    dependencyGraph.value = graph
+  } catch (e) { setError(e instanceof Error ? e.message : t('dependencyFailed')) }
+}
+async function openDependencyDialog() {
+  dependencyDialog.value = true
+  dependencyTargetId.value = ''
+  dependencyVersionId.value = ''
+  dependencyTargetVersions.value = []
+  await loadDependencies()
+}
+async function onDependencyTargetChange(id: string) {
+  dependencyTargetId.value = id
+  dependencyVersionId.value = ''
+  dependencyTargetVersions.value = []
+  if (!id) return
+  try { dependencyTargetVersions.value = await request<OntologyVersionSummary[]>('/api/ontologies/' + id + '/versions') }
+  catch (e) { setError(e instanceof Error ? e.message : t('versionsLoadFailed')) }
+}
+async function addDependency() {
+  if (!activeOntologyId.value || !dependencyTargetId.value) return
+  busy.value = true
+  try {
+    await request<OntologyDependency>('/api/ontologies/' + activeOntologyId.value + '/dependencies', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetOntologyId: dependencyTargetId.value, dependencyType: dependencyType.value,
+        lockedVersionId: dependencyVersionId.value || null, namespacePrefix: dependencyPrefix.value.trim() || null })
+    })
+    dependencyTargetId.value = ''; dependencyVersionId.value = ''; dependencyPrefix.value = ''
+    dependencyTargetVersions.value = []
+    await loadDependencies()
+  } catch (e) { setError(e instanceof Error ? e.message : t('dependencyFailed')) }
+  finally { busy.value = false }
+}
+async function removeDependency(item: OntologyDependency) {
+  if (!activeOntologyId.value) return
+  busy.value = true
+  try {
+    await request<{ removed: boolean }>('/api/ontologies/' + activeOntologyId.value + '/dependencies/' + item.id, { method: 'DELETE' })
+    await loadDependencies()
+  } catch (e) { setError(e instanceof Error ? e.message : t('dependencyFailed')) }
+  finally { busy.value = false }
+}
 async function loadVersions() {
   if (!activeOntologyId.value) return
   try { versions.value = await request<OntologyVersionSummary[]>('/api/ontologies/' + activeOntologyId.value + '/versions'); if (!versions.value.some(v => v.id === compareFromId.value)) compareFromId.value = versions.value[1]?.id ?? versions.value[0]?.id ?? ''; if (!versions.value.some(v => v.id === compareToId.value)) compareToId.value = versions.value[0]?.id ?? '' }
@@ -493,6 +553,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
           <el-button type="success" :loading="busy" @click="reviewDraft(true)">{{ t('approve') }}</el-button>
           <el-button type="danger" plain :loading="busy" @click="reviewDraft(false)">{{ t('reject') }}</el-button>
         </template></template>
+        <el-button :disabled="!activeOntologyId" @click="openDependencyDialog">{{ t('dependencies') }}</el-button>
         <el-button :disabled="!activeOntologyId" @click="openVersionDialog">{{ t('versions') }}</el-button>
         <el-button :disabled="!activeOntologyId" @click="openAuditDialog">{{ t('auditTimeline') }}</el-button>
         <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" :disabled="!activeOntologyId" :loading="busy" @click="saveModel">{{ t('saveModel') }}</el-button>
@@ -632,6 +693,38 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <el-empty v-if="!comparison.classChanges.length && !comparison.propertyChanges.length" :description="t('noDifferences')" />
       </el-card>
       <template #footer><el-button @click="versionDialog = false">{{ t('close') }}</el-button></template>
+    </el-dialog>
+    <el-dialog v-model="dependencyDialog" :title="t('dependencies')" width="820px">
+      <div class="dependency-create-row" v-if="['ADMIN','MODELER'].includes(currentRole)">
+        <el-select :model-value="dependencyTargetId" :placeholder="t('targetOntology')" style="min-width:190px" @change="onDependencyTargetChange">
+          <el-option v-for="o in ontologies.filter(item => item.id !== activeOntologyId)" :key="o.id" :label="o.name" :value="o.id" />
+        </el-select>
+        <el-select v-model="dependencyType" style="width:130px">
+          <el-option value="IMPORT" :label="t('importDependency')" />
+          <el-option value="EXTEND" :label="t('extendDependency')" />
+        </el-select>
+        <el-select v-model="dependencyVersionId" :placeholder="t('followLatest')" clearable style="min-width:180px">
+          <el-option v-for="v in dependencyTargetVersions" :key="v.id" :value="v.id" :label="'v' + v.versionNumber + ' · ' + v.label" />
+        </el-select>
+        <el-input v-model="dependencyPrefix" :placeholder="t('namespacePrefix')" style="width:130px" />
+        <el-button type="primary" :disabled="!dependencyTargetId" :loading="busy" @click="addDependency">{{ t('addDependency') }}</el-button>
+      </div>
+      <el-table :data="dependencyItems" size="small">
+        <el-table-column prop="targetOntologyName" :label="t('targetOntology')" min-width="160" />
+        <el-table-column :label="t('dependencyType')" width="120"><template #default="{ row }">{{ t(row.dependencyType === 'IMPORT' ? 'importDependency' : 'extendDependency') }}</template></el-table-column>
+        <el-table-column :label="t('dependencyVersion')" min-width="160"><template #default="{ row }">{{ row.lockedVersionNumber ? 'v' + row.lockedVersionNumber : t('followLatest') }}</template></el-table-column>
+        <el-table-column prop="namespacePrefix" :label="t('namespacePrefix')" width="120" />
+        <el-table-column v-if="['ADMIN','MODELER'].includes(currentRole)" :label="t('actions')" width="90"><template #default="{ row }"><el-button link type="danger" @click="removeDependency(row)">{{ t('remove') }}</el-button></template></el-table-column>
+      </el-table>
+      <el-empty v-if="!dependencyItems.length" :description="t('noDependencies')" />
+      <div class="dependency-graph" v-if="dependencyGraph">
+        <strong>{{ t('dependencyGraph') }}</strong>
+        <div v-for="edge in dependencyGraph.edges" :key="edge.sourceOntologyId + ':' + edge.targetOntologyId" class="dependency-edge">
+          {{ dependencyGraph.nodes.find(n => n.id === edge.sourceOntologyId)?.name }} → {{ dependencyGraph.nodes.find(n => n.id === edge.targetOntologyId)?.name }}
+          <el-tag size="small" effect="plain">{{ edge.dependencyType }}</el-tag>
+        </div>
+      </div>
+      <template #footer><el-button @click="dependencyDialog = false">{{ t('close') }}</el-button></template>
     </el-dialog>
     <el-dialog v-model="reasoningDialog" :title="t('rdfsReasoning')" width="900px">
       <el-form label-position="top"><el-form-item :label="t('reasoningDataGraph')"><el-input v-model="reasoningDataTurtle" type="textarea" :rows="7" :placeholder="t('reasoningDataGraphHint')" /></el-form-item></el-form>
