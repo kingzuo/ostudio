@@ -87,6 +87,12 @@ const inversePropertyCandidates = computed(() => selectedProperty.value
 const selectedPropertyConstraints = computed(() => selectedProperty.value
   ? model.value.constraints.filter(item => item.targetPropertyUri === selectedProperty.value?.uri)
   : [])
+const availableConstraintKinds = computed<ConstraintKind[]>(() => {
+  const common: ConstraintKind[] = ['REQUIRED', 'MIN_COUNT', 'MAX_COUNT', 'PATTERN', 'MIN_LENGTH', 'MAX_LENGTH', 'MIN_INCLUSIVE', 'MAX_INCLUSIVE']
+  if (selectedProperty.value?.kind === 'OBJECT') common.push('CLASS')
+  if (selectedProperty.value?.kind === 'DATATYPE') common.push('DATATYPE')
+  return common
+})
 type CanvasPosition = { x: number; y: number }
 const canvasPositions = ref<Record<string, CanvasPosition>>({})
 const canvasStorageKey = (ontologyId: string) => `ostudio-canvas-layout:${ontologyId}`
@@ -850,7 +856,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <el-form-item :label="t('uriLocalName')"><el-input v-model="draftConstraint.localName" /></el-form-item>
         <el-form-item :label="t('constraintKind')">
           <el-select v-model="draftConstraint.kind" class="full-width">
-            <el-option v-for="kind in ['REQUIRED','MIN_COUNT','MAX_COUNT','DATATYPE','CLASS','PATTERN','MIN_LENGTH','MAX_LENGTH','MIN_INCLUSIVE','MAX_INCLUSIVE']" :key="kind" :label="kind" :value="kind" />
+            <el-option v-for="kind in availableConstraintKinds" :key="kind" :label="kind" :value="kind" />
           </el-select>
         </el-form-item>
         <el-form-item v-if="draftConstraint.kind !== 'REQUIRED'" :label="t('constraintParameter')">
