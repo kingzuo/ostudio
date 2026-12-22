@@ -26,7 +26,6 @@ public class OntologyService {
  private static final Logger log=LoggerFactory.getLogger(OntologyService.class);
  private final OntologyWorkspaceRepository repository;
  private final OntologyDependencyRepository dependencies;
- private final OntologyVersionRepository versions;
  private final ObjectMapper objectMapper;
  private final OntologyEnginePort engine;
  private final OntologyValidationPort validator;
@@ -34,8 +33,8 @@ public class OntologyService {
  private final OntologyGraphStorePort graphStore;
  private final AuditService audit;
 
- public OntologyService(OntologyWorkspaceRepository repository,OntologyDependencyRepository dependencies,OntologyVersionRepository versions,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyValidationPort validator,OntologyGraphStorePort graphStore,AuditService audit,UomConstraintShaclAdapter constraintAdapter){
-  this.repository=repository;this.dependencies=dependencies;this.versions=versions;this.objectMapper=objectMapper;this.engine=engine;this.validator=validator;this.graphStore=graphStore;this.audit=audit;this.constraintAdapter=constraintAdapter;
+ public OntologyService(OntologyWorkspaceRepository repository,OntologyDependencyRepository dependencies,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyValidationPort validator,OntologyGraphStorePort graphStore,AuditService audit,UomConstraintShaclAdapter constraintAdapter){
+  this.repository=repository;this.dependencies=dependencies;this.objectMapper=objectMapper;this.engine=engine;this.validator=validator;this.graphStore=graphStore;this.audit=audit;this.constraintAdapter=constraintAdapter;
  }
  @Transactional
  public OntologyDefinition create(String name,String namespace,String description){
@@ -51,7 +50,6 @@ public class OntologyService {
   if(dependencies.existsByTargetOntologyId(id))throw new IllegalStateException("This ontology is referenced by another ontology and cannot be deleted");
   audit.record(id,"DELETE","{\"ontologyId\":\""+id+"\",\"name\":\""+workspace.getName().replace("\\","\\\\").replace("\"","\\\"")+"\"}");
   dependencies.deleteAllBySourceOntologyId(id);
-  versions.deleteAllByOntologyId(id);
   graphStore.removeGraph(id);
   repository.delete(workspace);
  }
