@@ -2,6 +2,8 @@ package io.ostudio.ontology.api;
 
 import io.ostudio.ontology.application.OntologyService;
 import io.ostudio.ontology.application.OntologyVersionService;
+import io.ostudio.ontology.application.OntologyReasoningService;
+import io.ostudio.ontology.engine.ReasoningResult;
 import io.ostudio.ontology.domain.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -15,7 +17,8 @@ import org.springframework.web.bind.annotation.*;
 public class OntologyController {
  private final OntologyService service;
  private final OntologyVersionService versionService;
- public OntologyController(OntologyService service,OntologyVersionService versionService){this.service=service;this.versionService=versionService;}
+ private final OntologyReasoningService reasoningService;
+ public OntologyController(OntologyService service,OntologyVersionService versionService,OntologyReasoningService reasoningService){this.service=service;this.versionService=versionService;this.reasoningService=reasoningService;}
  public record CreateOntologyRequest(@NotBlank String name,@NotBlank String namespace,String description){}
  public record ValidateRequest(@NotBlank String shapesTurtle,@NotBlank String dataTurtle){}
  public record PublishVersionRequest(@NotBlank String label){}
@@ -26,6 +29,7 @@ public class OntologyController {
  @GetMapping("/{id}/model") public OntologyModel getModel(@PathVariable UUID id){return service.getModel(id);}
  @PutMapping(value="/{id}/model",consumes=MediaType.APPLICATION_JSON_VALUE) public OntologyModel replaceModel(@PathVariable UUID id,@RequestBody OntologyModel model){return service.replaceModel(id,model);}
  @GetMapping(value="/{id}/export",produces="text/turtle") public String export(@PathVariable UUID id){return service.exportTurtle(id);}
+ @PostMapping(value="/{id}/reasoning/rdfs") public ReasoningResult reasonRdfs(@PathVariable UUID id){return reasoningService.reasonRdfs(id);}
  @PostMapping(value="/{id}/import",consumes="text/turtle") public OntologyModel importTurtle(@PathVariable UUID id,@RequestBody String turtle){return service.importTurtle(id,turtle);}
  @PostMapping(value="/{id}/validate",consumes=MediaType.APPLICATION_JSON_VALUE) public io.ostudio.ontology.engine.ShaclValidationResult validate(@PathVariable UUID id,@Valid @RequestBody ValidateRequest request){return service.validate(id,request.shapesTurtle(),request.dataTurtle());}
  @GetMapping("/{id}/workflow") public OntologyWorkflowStatus workflow(@PathVariable UUID id){return versionService.workflowStatus(id);}
