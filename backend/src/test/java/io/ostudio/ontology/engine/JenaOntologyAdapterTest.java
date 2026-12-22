@@ -17,7 +17,7 @@ class JenaOntologyAdapterTest {
   String downstream="""
    @prefix app: <https://example.org/app#> .
    app:Inspection a <http://www.w3.org/2002/07/owl#Class> .
-   app:inspects <https://example.org/core#Asset> .
+   app:Inspection app:inspects <https://example.org/core#Asset> .
    """;
   String composed=adapter.composeTurtle(List.of(upstream,downstream));
   assertTrue(composed.contains("https://example.org/core#Asset"));
