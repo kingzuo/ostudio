@@ -44,8 +44,8 @@ public class OntologyVersionService {
   var from=findVersion(ontologyId,fromId);
   var to=findVersion(ontologyId,toId);
   return new OntologyVersionComparison(toSummary(from),toSummary(to),
-      compareItems(readModel(from.getSnapshotJson()).classes(),readModel(to.getSnapshotJson()).classes(),OntologyClass::uri),
-      compareItems(readModel(from.getSnapshotJson()).properties(),readModel(to.getSnapshotJson()).properties(),OntologyProperty::uri));
+      compareItems(readModel(from.getSnapshotJson()).classes(),readModel(to.getSnapshotJson()).classes(),OntologyClass::uri,(a,b)->a.uri().equals(b.uri())&&a.label().equals(b.label())&&a.comment().equals(b.comment())&&Objects.equals(a.superClassUri(),b.superClassUri())),
+      compareItems(readModel(from.getSnapshotJson()).properties(),readModel(to.getSnapshotJson()).properties(),OntologyProperty::uri,(a,b)->a.uri().equals(b.uri())&&a.label().equals(b.label())&&a.comment().equals(b.comment())&&a.kind()==b.kind()&&a.domainUri().equals(b.domainUri())&&a.rangeUri().equals(b.rangeUri())));
  }
  @Transactional
  public OntologyModel restore(UUID ontologyId,UUID versionId){
@@ -61,7 +61,7 @@ public class OntologyVersionService {
  private OntologyVersionEntity findVersion(UUID ontologyId,UUID versionId){
   return versionRepository.findByIdAndOntologyId(versionId,ontologyId).orElseThrow(()->new OntologyVersionNotFoundException(versionId));
  }
- private <T> List<OntologyVersionComparison.Change<T>> compareItems(List<T> before,List<T> after,java.util.function.Function<T,String> identity){
+ private <T> List<OntologyVersionComparison.Change<T>> compareItems(List<T> before,List<T> after,java.util.function.Function<T,String> identity,java.util.function.BiPredicate<T,T> equivalent){
   Map<String,T> left=new TreeMap<>(),right=new TreeMap<>();
   before.forEach(item->left.put(identity.apply(item),item));
   after.forEach(item->right.put(identity.apply(item),item));
@@ -71,7 +71,7 @@ public class OntologyVersionService {
    T oldValue=left.get(key),newValue=right.get(key);
    if(oldValue==null)changes.add(new OntologyVersionComparison.Change<>(OntologyVersionComparison.ChangeType.ADDED,null,newValue));
    else if(newValue==null)changes.add(new OntologyVersionComparison.Change<>(OntologyVersionComparison.ChangeType.REMOVED,oldValue,null));
-   else if(!oldValue.equals(newValue))changes.add(new OntologyVersionComparison.Change<>(OntologyVersionComparison.ChangeType.MODIFIED,oldValue,newValue));
+   else if(!equivalent.test(oldValue,newValue))changes.add(new OntologyVersionComparison.Change<>(OntologyVersionComparison.ChangeType.MODIFIED,oldValue,newValue));
   }
   return List.copyOf(changes);
  }
