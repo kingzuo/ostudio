@@ -19,6 +19,8 @@ jobs:
       - name: Verify Docker is available for PostgreSQL integration tests
         run: docker info
       - name: Test backend (unit + PostgreSQL Testcontainers integration)
+        env:
+          DOCKER_API_VERSION: '1.40'
         run: mvn -B -f backend/pom.xml test
 
   frontend:
