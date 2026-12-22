@@ -84,7 +84,7 @@ See [Architecture](docs/ARCHITECTURE.md) for details.
 
 ## Tests
 
-Run backend unit and integration tests with `mvn -B -f backend/pom.xml test`. The PostgreSQL integration test uses Testcontainers and requires Docker; it starts PostgreSQL 16 and applies the full Flyway migration chain. The GitHub Actions backend job verifies Docker availability and runs this test suite. Frontend type checking and production build run with `cd frontend && npm install && npm run build`.
+Run backend unit and integration tests with `mvn -B -f backend/pom.xml test`. The PostgreSQL integration test uses Testcontainers and requires Docker; it starts PostgreSQL 16 and applies the full Flyway migration chain. The test is not skipped when Docker is unavailable, so the GitHub Actions backend job fails fast if the integration environment is broken. Frontend type checking and production build run with `cd frontend && npm install && npm run build`.
 
 ## License
 
