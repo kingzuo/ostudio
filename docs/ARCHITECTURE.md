@@ -5,10 +5,10 @@ OStudio is an enterprise ontology engineering platform. It provides a top-down e
 ## Modules
 
 - **Ontology Studio**: business-semantic modeling, visualization, versioning, review and governance.
-- **UOM domain**: canonical, engine-independent concepts, attributes, relationships and semantic metadata.
+- **UOM domain**: canonical, engine-independent concepts, attributes, relationships, semantic metadata and first-class structural constraints.
 - **Ontology application**: use cases, validation orchestration, persistence coordination and export/import.
 - **Ontology engine port**: semantic operations required by the application.
-- **Jena adapter**: RDF/OWL serialization, parsing, reasoning and SHACL integration.
+- **Jena adapter**: RDF/OWL serialization, parsing and reasoning; a dedicated SHACL adapter projects UOM constraints into executable validation shapes.
 - **PostgreSQL persistence**: source of truth for workspace metadata, editable UOM drafts and immutable version snapshots.
 - **TDB2 adapter**: rebuildable RDF/OWL named-graph projection.
 - **Ontology Runtime (planned)**: semantic search, concept/relationship lookup, constraint retrieval and context assembly for Agents.
