@@ -8,6 +8,8 @@ type OntologyDefinition = { id: string; name: string; namespace: string; descrip
 type OntologyClass = { id: string; uri: string; label: string; comment: string; superClassUri: string | null }
 type OntologyProperty = { id: string; uri: string; label: string; comment: string; kind: 'DATATYPE' | 'OBJECT'; domainUri: string; rangeUri: string }
 type OntologyModel = { classes: OntologyClass[]; properties: OntologyProperty[] }
+type OntologyVersionSummary = { id: string; ontologyId: string; versionNumber: number; label: string; createdAt: string }
+type OntologyVersionSnapshot = { version: OntologyVersionSummary; model: OntologyModel }
 
 const locale = ref<Locale>('zh-CN')
 const t = (key: string) => messages[locale.value][key] ?? key
@@ -26,6 +28,10 @@ const validationDialog = ref(false)
 const shapesTurtle = ref('')
 const dataTurtle = ref('')
 const validationResult = ref<{ conforms: boolean; reportTurtle: string } | null>(null)
+const versionDialog = ref(false)
+const versionLabel = ref('')
+const versions = ref<OntologyVersionSummary[]>([])
+const selectedVersion = ref<OntologyVersionSnapshot | null>(null)
 const draftClass = ref({ label: '', comment: '', localName: '' })
 const draftProperty = ref({ label: '', comment: '', localName: '', kind: 'OBJECT' as 'DATATYPE' | 'OBJECT', domainUri: '', rangeUri: '' })
 
@@ -127,6 +133,39 @@ function removeSelected() {
   selected.value = null
   void saveModel()
 }
+async function loadVersions() {
+  if (!activeOntologyId.value) return
+  try { versions.value = await request<OntologyVersionSummary[]>('/api/ontologies/' + activeOntologyId.value + '/versions') }
+  catch (e) { setError(e instanceof Error ? e.message : t('versionsLoadFailed')) }
+}
+async function openVersionDialog() {
+  versionDialog.value = true; selectedVersion.value = null
+  await loadVersions()
+}
+async function publishVersion() {
+  if (!activeOntologyId.value || !versionLabel.value.trim()) return
+  busy.value = true; errorMessage.value = ''
+  try {
+    const snapshot = await request<OntologyVersionSnapshot>('/api/ontologies/' + activeOntologyId.value + '/versions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: versionLabel.value.trim() }) })
+    selectedVersion.value = snapshot; versionLabel.value = ''
+    await loadVersions()
+  } catch (e) { setError(e instanceof Error ? e.message : t('publishFailed')) }
+  finally { busy.value = false }
+}
+async function viewVersion(versionId: string) {
+  if (!activeOntologyId.value) return
+  try { selectedVersion.value = await request<OntologyVersionSnapshot>('/api/ontologies/' + activeOntologyId.value + '/versions/' + versionId) }
+  catch (e) { setError(e instanceof Error ? e.message : t('versionLoadFailed')) }
+}
+async function exportVersion(versionId: string) {
+  if (!activeOntologyId.value) return
+  try {
+    const response = await fetch('/api/ontologies/' + activeOntologyId.value + '/versions/' + versionId + '/export')
+    if (!response.ok) throw new Error(await response.text())
+    const blob = await response.blob(); const url = URL.createObjectURL(blob)
+    const a = document.createElement('a'); a.href = url; a.download = 'ontology-version-' + versionId + '.ttl'; a.click(); URL.revokeObjectURL(url)
+  } catch (e) { setError(e instanceof Error ? e.message : t('exportFailed')) }
+}
 async function validateData() {
   if (!activeOntologyId.value || !shapesTurtle.value.trim() || !dataTurtle.value.trim()) return
   busy.value = true; errorMessage.value = ''; validationResult.value = null
@@ -160,6 +199,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <div class="top-actions">
         <el-select :model-value="locale" size="small" class="language-select" @change="setLocale"><el-option label="简体中文" value="zh-CN" /><el-option label="English" value="en-US" /></el-select>
         <el-tag :type="apiStatus === 'connected' || apiStatus === 'saved' ? 'success' : 'info'" effect="plain">{{ t(apiStatus) }}</el-tag>
+        <el-button :disabled="!activeOntologyId" @click="openVersionDialog">{{ t('versions') }}</el-button>
         <el-button :disabled="!activeOntologyId" :loading="busy" @click="saveModel">{{ t('saveModel') }}</el-button>
         <input id="turtle-import" type="file" accept=".ttl,.turtle,text/turtle" hidden @change="importTurtle" />
         <el-button :disabled="!activeOntologyId" @click="chooseImport">{{ t('importTurtle') }}</el-button><el-button :disabled="!activeOntologyId" @click="validationDialog = true">{{ t('validateData') }}</el-button>
@@ -235,6 +275,29 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       </aside>
     </div>
     <el-alert v-if="errorMessage" class="error-toast" :title="errorMessage" type="error" show-icon closable @close="errorMessage = ''" />
+    <el-dialog v-model="versionDialog" :title="t('versions')" width="760px">
+      <div class="version-publish-row">
+        <el-input v-model="versionLabel" :placeholder="t('versionLabel')" maxlength="240" show-word-limit />
+        <el-button type="primary" :disabled="!versionLabel.trim()" :loading="busy" @click="publishVersion">{{ t('publishVersion') }}</el-button>
+      </div>
+      <el-alert :title="t('immutableVersionHint')" type="info" :closable="false" show-icon />
+      <el-table :data="versions" size="small" class="version-table">
+        <el-table-column prop="versionNumber" :label="t('versionNumber')" width="90" />
+        <el-table-column prop="label" :label="t('versionLabel')" min-width="160" />
+        <el-table-column prop="createdAt" :label="t('publishedAt')" min-width="190" />
+        <el-table-column :label="t('actions')" width="170">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="viewVersion(row.id)">{{ t('viewSnapshot') }}</el-button>
+            <el-button link @click="exportVersion(row.id)">{{ t('exportTurtle') }}</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-card v-if="selectedVersion" shadow="never" class="version-detail">
+        <strong>v{{ selectedVersion.version.versionNumber }} · {{ selectedVersion.version.label }}</strong>
+        <p>{{ t('snapshotSummary') }}: {{ selectedVersion.model.classes.length }} {{ t('classes') }}, {{ selectedVersion.model.properties.length }} {{ t('properties') }}</p>
+      </el-card>
+      <template #footer><el-button @click="versionDialog = false">{{ t('close') }}</el-button></template>
+    </el-dialog>
     <el-dialog v-model="validationDialog" :title="t('validateData')" width="760px">
       <el-form label-position="top">
         <el-form-item :label="t('shaclShapes')"><el-input v-model="shapesTurtle" type="textarea" :rows="7" :placeholder="t('shaclShapesHint')" /></el-form-item>

@@ -13,6 +13,7 @@ OStudio provides a bilingual visual workspace for defining business concepts, pr
 - PostgreSQL persistence for ontology metadata and editable UOM drafts.
 - Apache Jena TDB2 named graphs for persisted RDF/OWL projections.
 - Startup reconciliation that rebuilds TDB2 graphs from PostgreSQL drafts.
+- Immutable published versions with versioned UOM and Turtle snapshots.
 
 ## Technology baseline
 
@@ -47,7 +48,7 @@ cd backend
 mvn spring-boot:run
 ```
 
-Flyway applies database migrations on startup. The backend uses `./data/tdb2` for its local TDB2 store by default; override with `TDB2_LOCATION`. Local data is ignored by Git.
+Flyway applies database migrations on startup (V1 workspace persistence, V2 immutable ontology versions). The backend uses `./data/tdb2` for its local TDB2 store by default; override with `TDB2_LOCATION`. Local data is ignored by Git.
 
 Backend health endpoint: http://localhost:8080/api/health
 
@@ -63,7 +64,7 @@ Frontend: http://localhost:5173
 
 ## Persistence model
 
-PostgreSQL is the source of truth for ontology workspace metadata and editable UOM drafts. TDB2 stores the named RDF graph generated from each draft. The two stores do not participate in a distributed transaction: PostgreSQL commits first, TDB2 is synchronized as a projection, and startup reconciliation retries projection generation from PostgreSQL. See [Persistence Design](docs/PERSISTENCE.md).
+PostgreSQL is the source of truth for ontology workspace metadata and editable UOM drafts. TDB2 stores the named RDF graph generated from each draft. The two stores do not participate in a distributed transaction: PostgreSQL commits first, TDB2 is synchronized as a projection, and startup reconciliation retries projection generation from PostgreSQL. Published versions are stored as immutable UOM/Turtle snapshots in PostgreSQL with monotonically increasing per-ontology version numbers. See [Persistence Design](docs/PERSISTENCE.md).
 
 ## Architecture principles
 

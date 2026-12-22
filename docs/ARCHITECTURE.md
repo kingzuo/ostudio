@@ -11,7 +11,7 @@ OStudio is an enterprise ontology authoring and governance workbench, not a thin
 - Graph store port: persistent named-graph operations independent of the TDB2 implementation.
 - PostgreSQL persistence: workspace metadata and editable UOM drafts.
 - TDB2 adapter: generated RDF/OWL named graphs.
-- Governance (next): immutable versions, review, publication and permissions.
+- Governance: immutable version snapshots and publication; review, approval and permissions remain future increments.
 
 ## Decisions
 1. UOM is the canonical editing model. UI and application services must not expose Jena classes.
@@ -19,11 +19,12 @@ OStudio is an enterprise ontology authoring and governance workbench, not a thin
 3. OWL/RDFS describe semantic meaning. SHACL validates data shapes. Do not conflate them.
 4. PostgreSQL is the source of truth for editable workspaces and UOM JSON snapshots.
 5. TDB2 stores a derived named graph per ontology. Graph URIs use `urn:ostudio:ontology:{ontologyId}`.
-6. PostgreSQL and TDB2 do not share a distributed transaction. PostgreSQL commits first; TDB2 is a rebuildable projection synchronized after writes and reconciled at application startup.
-7. Draft state is mutable. A published version must be an immutable snapshot with provenance; publication is not yet implemented.
-8. Database schema relationships and ontology relationships are distinct; a foreign key is not automatically a business meaning.
-9. AI-generated ontology changes are proposals and require validation and human approval.
-10. Start as a modular monolith. Extract services only when justified.
+6. Publishing freezes the current UOM JSON and Turtle serialization in an append-only PostgreSQL version record. Per-ontology numbering is serialized with a row lock; a database trigger rejects update/delete of published snapshots.
+7. PostgreSQL and TDB2 do not share a distributed transaction. PostgreSQL commits first; TDB2 is a rebuildable projection synchronized after writes and reconciled at application startup.
+8. Draft state is mutable. Published versions are immutable snapshots; approval workflow and actor provenance are future increments.
+9. Database schema relationships and ontology relationships are distinct; a foreign key is not automatically a business meaning.
+10. AI-generated ontology changes are proposals and require validation and human approval.
+11. Start as a modular monolith. Extract services only when justified.
 
 ## Delivery sequence
 1. Executable skeleton.
@@ -31,5 +32,6 @@ OStudio is an enterprise ontology authoring and governance workbench, not a thin
 3. Vue Flow editor and model inspector.
 4. SHACL validation.
 5. PostgreSQL metadata/draft persistence and TDB2 RDF graph persistence.
-6. Immutable version snapshots and publication workflow.
-7. Schema import, mappings, governance and AI-assisted proposals.
+6. Immutable version snapshots and publication API.
+7. Review, approval and actor provenance.
+8. Schema import, mappings, governance and AI-assisted proposals.

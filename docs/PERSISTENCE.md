@@ -30,3 +30,14 @@ For production deployments, monitor projection-sync errors and move reconciliati
 - `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`: PostgreSQL connection.
 - `TDB2_LOCATION`: persistent TDB2 directory (default `./data/tdb2`).
 - Flyway migrations: `backend/src/main/resources/db/migration`.
+
+## Published versions
+
+A publish request locks the workspace row with a PostgreSQL pessimistic write lock, reads the current UOM draft, serializes it through the Jena engine adapter, and inserts a new `ontology_version` row. The version number is monotonically incremented per ontology while holding that lock. The row contains both the UOM JSON and Turtle output so historical snapshots can be read/exported without depending on the current draft or recompiling with a newer engine version.
+
+The database enforces a unique `(ontology_id, version_number)` pair and rejects UPDATE/DELETE on published version rows. Corrections are represented by publishing a new version. Current API routes are:
+
+- `POST /api/ontologies/{id}/versions` — publish a snapshot with a label.
+- `GET /api/ontologies/{id}/versions` — list versions, newest first.
+- `GET /api/ontologies/{id}/versions/{versionId}` — read a snapshot.
+- `GET /api/ontologies/{id}/versions/{versionId}/export` — export the frozen Turtle.
