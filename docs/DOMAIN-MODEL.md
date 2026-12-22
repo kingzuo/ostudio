@@ -17,7 +17,9 @@ UOM does not require DDD tactical types. Its job is to represent business meanin
 
 The Jena adapter maps definitions, synonyms, scope notes and examples to SKOS annotation properties. Labels and comments map to RDFS. OWL/RDFS continue to represent class and property structure. A dedicated Jena SHACL adapter projects UOM constraints into SHACL NodeShapes and PropertyShapes; UOM remains the authoritative constraint definition.
 
-See [UOM-SPECIFICATION.md](UOM-SPECIFICATION.md) for the normative V1.0 contract and mapping boundaries.
+## Semantic Query Runtime
+
+The Runtime reads canonical UOM JSON and provides lexical concept search, concept detail, property navigation, constraint lookup and bounded semantic-context assembly. API responses use UOM domain contracts and do not expose Jena implementation types. See [SEMANTIC-QUERY-RUNTIME-V1.md](SEMANTIC-QUERY-RUNTIME-V1.md).
 
 ## API
 
@@ -27,11 +29,12 @@ See [UOM-SPECIFICATION.md](UOM-SPECIFICATION.md) for the normative V1.0 contract
 - `POST /api/ontologies/{id}/import` imports the currently supported RDF/OWL subset while retaining constraints whose targets remain compatible.
 - `GET /api/ontologies/{id}/constraints/shapes` exports generated SHACL shapes.
 - `POST /api/ontologies/{id}/validate-uom` validates a data graph against managed UOM constraints.
+- `GET /api/ontologies/{id}/semantic/**` exposes Agent-facing semantic query APIs.
 
 Draft UOM is persisted in PostgreSQL. Published snapshots are immutable version records. TDB2 stores a derived RDF graph that can be rebuilt from PostgreSQL.
 
 ## Compatibility and current limits
 
-Older UOM JSON without semantic metadata remains readable; absent metadata defaults to empty values. The current hierarchy supports one superclass per Concept. Multiple inheritance, cross-property/SPARQL constraints, business-rule DSL and Agent-facing semantic query APIs are future increments.
+Older UOM JSON without semantic metadata remains readable; absent metadata defaults to empty values. The current hierarchy supports one superclass per Concept. Multiple inheritance, cross-property/SPARQL constraints, business-rule DSL, vector search, source-data mappings and MCP transport remain future increments.
 
 UOM types must not expose Jena `Model`, `Resource`, `OntClass` or other engine-specific types.
