@@ -9,6 +9,23 @@ import org.junit.jupiter.api.Test;
 class JenaOntologyAdapterTest {
  private final JenaOntologyAdapter adapter=new JenaOntologyAdapter();
  @Test void exportsOntologyAsTurtle(){var item=new OntologyDefinition(UUID.randomUUID(),"Asset","https://example.org/asset#","Asset ontology");var turtle=adapter.exportTurtle(item);assertTrue(turtle.contains("owl:Ontology"));assertTrue(turtle.contains("Asset"));}
+
+ @Test void importsTurtleIntoUom(){
+  var ontology=new OntologyDefinition(UUID.randomUUID(),"Asset","https://example.org/asset#","Asset ontology");
+  String turtle="""
+   @prefix owl: <http://www.w3.org/2002/07/owl#> .
+   @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+   @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+   <https://example.org/asset#Asset> a owl:Class ; rdfs:label "Asset" .
+   <https://example.org/asset#Site> a owl:Class ; rdfs:label "Site" .
+   <https://example.org/asset#assetCode> a owl:DatatypeProperty ; rdfs:domain <https://example.org/asset#Asset> ; rdfs:range xsd:string .
+   <https://example.org/asset#locatedAt> a owl:ObjectProperty ; rdfs:domain <https://example.org/asset#Asset> ; rdfs:range <https://example.org/asset#Site> .
+   """;
+  var imported=adapter.importTurtle(ontology,turtle);
+  assertTrue(imported.classes().size()==2);assertTrue(imported.properties().size()==2);
+  assertTrue(imported.properties().stream().anyMatch(p->p.kind()==PropertyKind.DATATYPE));
+  assertTrue(imported.properties().stream().anyMatch(p->p.kind()==PropertyKind.OBJECT));
+ }
  @Test void exportsUomClassesAndBothPropertyKinds(){
   var ontology=new OntologyDefinition(UUID.randomUUID(),"Manufacturing","https://example.org/manufacturing#","Manufacturing ontology");
   var asset=new OntologyClass("asset","https://example.org/manufacturing#Asset","Asset","Managed asset",null);

@@ -1,8 +1,11 @@
 package io.ostudio.ontology.engine;
 
 import io.ostudio.ontology.domain.*;
-import org.apache.jena.rdf.model.Model;
-import org.apache.jena.rdf.model.ModelFactory;
+import java.io.StringReader;
+import java.util.*;
+import org.apache.jena.rdf.model.*;
+import org.apache.jena.riot.RDFDataMgr;
+import org.apache.jena.riot.Lang;
 import org.apache.jena.vocabulary.OWL;
 import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.RDFS;
@@ -22,4 +25,42 @@ public class JenaOntologyAdapter implements OntologyEnginePort {
    var out=new java.io.StringWriter();model.write(out,"TURTLE");return out.toString();
   } finally {model.close();}
  }
+ @Override public OntologyModel importTurtle(OntologyDefinition ontology,String turtle){
+  Model rdf=ModelFactory.createDefaultModel();
+  try {
+   RDFDataMgr.read(rdf,new StringReader(turtle),Lang.TURTLE);
+   Map<String,Resource> classes=new LinkedHashMap<>();
+   rdf.listResourcesWithProperty(RDF.type,OWL.Class).forEachRemaining(r->classes.put(r.getURI(),r));
+   rdf.listResourcesWithProperty(RDF.type,RDFS.Class).forEachRemaining(r->classes.put(r.getURI(),r));
+   rdf.listResourcesWithProperty(RDF.type,OWL.ObjectProperty).forEachRemaining(p->{
+    Statement d=rdf.getProperty(p,RDFS.domain),r=rdf.getProperty(p,RDFS.range);
+    if(d!=null&&d.getObject().isURIResource())classes.putIfAbsent(d.getResource().getURI(),d.getResource());
+    if(r!=null&&r.getObject().isURIResource())classes.putIfAbsent(r.getResource().getURI(),r.getResource());
+   });
+   rdf.listResourcesWithProperty(RDF.type,OWL.DatatypeProperty).forEachRemaining(p->{
+    Statement d=rdf.getProperty(p,RDFS.domain);
+    if(d!=null&&d.getObject().isURIResource())classes.putIfAbsent(d.getResource().getURI(),d.getResource());
+   });
+   List<OntologyClass> uomClasses=new ArrayList<>();
+   for(var entry:classes.entrySet()){
+    Resource r=entry.getValue(); Statement sup=rdf.getProperty(r,RDFS.subClassOf);
+    String superUri=sup!=null&&sup.getObject().isURIResource()&&classes.containsKey(sup.getResource().getURI())?sup.getResource().getURI():null;
+    uomClasses.add(new OntologyClass(localId(entry.getKey()),entry.getKey(),literal(rdf,r,RDFS.label,localId(entry.getKey())),literal(rdf,r,RDFS.comment,""),superUri));
+   }
+   List<OntologyProperty> props=new ArrayList<>();
+   collectProperties(rdf,OWL.ObjectProperty,PropertyKind.OBJECT,props);
+   collectProperties(rdf,OWL.DatatypeProperty,PropertyKind.DATATYPE,props);
+   return new OntologyModel(uomClasses,props);
+  } finally {rdf.close();}
+ }
+ private void collectProperties(Model rdf,Resource type,PropertyKind kind,List<OntologyProperty> target){
+  rdf.listResourcesWithProperty(RDF.type,type).forEachRemaining(p->{
+   Statement domain=rdf.getProperty(p,RDFS.domain),range=rdf.getProperty(p,RDFS.range);
+   if(!p.isURIResource()||domain==null||range==null||!domain.getObject().isURIResource()||!range.getObject().isURIResource())return;
+   String uri=p.getURI();
+   target.add(new OntologyProperty(localId(uri),uri,literal(rdf,p,RDFS.label,localId(uri)),literal(rdf,p,RDFS.comment,""),kind,domain.getResource().getURI(),range.getResource().getURI()));
+  });
+ }
+ private String literal(Model m,Resource s,org.apache.jena.rdf.model.Property p,String fallback){Statement st=m.getProperty(s,p);return st!=null&&st.getObject().isLiteral()?st.getString():fallback;}
+ private String localId(String uri){String id=uri.replaceAll(".*[/#:]", "").replaceAll("[^A-Za-z0-9_-]", "_");return id.isBlank()?UUID.randomUUID().toString():id;}
 }

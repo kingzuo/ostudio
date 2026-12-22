@@ -18,4 +18,5 @@ import org.springframework.stereotype.Service;
  public OntologyModel getModel(UUID id){get(id);return models.getOrDefault(id,OntologyModel.empty());}
  public OntologyModel replaceModel(UUID id,OntologyModel model){get(id);models.put(id,model);return model;}
  public String exportTurtle(UUID id){return engine.exportTurtle(get(id),getModel(id));}
+ public OntologyModel importTurtle(UUID id,String turtle){var parsed=engine.importTurtle(get(id),turtle);models.put(id,parsed);return parsed;}
 }

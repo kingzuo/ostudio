@@ -5,4 +5,5 @@ import io.ostudio.ontology.domain.OntologyModel;
 public interface OntologyEnginePort {
  String exportTurtle(OntologyDefinition ontology);
  String exportTurtle(OntologyDefinition ontology, OntologyModel model);
+ OntologyModel importTurtle(OntologyDefinition ontology, String turtle);
 }

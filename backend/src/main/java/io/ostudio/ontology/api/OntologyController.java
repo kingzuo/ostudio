@@ -20,4 +20,5 @@ public class OntologyController {
  @GetMapping("/{id}/model") public OntologyModel getModel(@PathVariable UUID id){return service.getModel(id);}
  @PutMapping(value="/{id}/model",consumes=MediaType.APPLICATION_JSON_VALUE) public OntologyModel replaceModel(@PathVariable UUID id,@RequestBody OntologyModel model){return service.replaceModel(id,model);}
  @GetMapping(value="/{id}/export",produces="text/turtle") public String export(@PathVariable UUID id){return service.exportTurtle(id);}
+ @PostMapping(value="/{id}/import",consumes="text/turtle") public OntologyModel importTurtle(@PathVariable UUID id,@RequestBody String turtle){return service.importTurtle(id,turtle);}
 }

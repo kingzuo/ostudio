@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { messages, type Locale } from './i18n'
 import { VueFlow, type Node, type Edge } from '@vue-flow/core'
 import type { Connection, NodeMouseEvent } from '@vue-flow/core'
 
@@ -8,12 +9,15 @@ type OntologyClass = { id: string; uri: string; label: string; comment: string; 
 type OntologyProperty = { id: string; uri: string; label: string; comment: string; kind: 'DATATYPE' | 'OBJECT'; domainUri: string; rangeUri: string }
 type OntologyModel = { classes: OntologyClass[]; properties: OntologyProperty[] }
 
+const locale = ref<Locale>('zh-CN')
+const t = (key: string) => messages[locale.value][key] ?? key
+const setLocale = (value: Locale) => { locale.value = value; localStorage.setItem('ostudio-locale', value) }
 const ontologies = ref<OntologyDefinition[]>([])
 const activeOntologyId = ref('')
 const ontologyName = ref('Manufacturing Ontology')
 const namespace = ref('https://example.org/manufacturing#')
 const model = ref<OntologyModel>({ classes: [], properties: [] })
-const apiStatus = ref('Connecting')
+const apiStatus = ref('connecting')
 const busy = ref(false)
 const errorMessage = ref('')
 const selected = ref<{ type: 'class' | 'property'; id: string } | null>(null)
@@ -39,7 +43,7 @@ const edges = computed<Edge[]>(() => model.value.properties.filter(p => p.kind =
 function localName(uri: string) { return uri.split(/[\/#]/).filter(Boolean).pop() ?? '' }
 function makeUri(name: string) { return namespace.value + name.replace(/[^a-zA-Z0-9_-]/g, '') }
 function newId() { return crypto.randomUUID() }
-function setError(message: string) { errorMessage.value = message; apiStatus.value = 'Request failed' }
+function setError(message: string) { errorMessage.value = message; apiStatus.value = 'requestFailed' }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init)
@@ -49,9 +53,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 async function loadOntologies() {
   try {
     ontologies.value = await request<OntologyDefinition[]>('/api/ontologies')
-    apiStatus.value = 'Backend connected'
+    apiStatus.value = 'connected'
     if (ontologies.value.length) await openOntology(ontologies.value[0].id)
-  } catch (e) { setError(e instanceof Error ? e.message : 'Backend unavailable') }
+  } catch (e) { setError(e instanceof Error ? e.message : 'backendUnavailable') }
 }
 async function createOntology() {
   busy.value = true; errorMessage.value = ''
@@ -59,23 +63,23 @@ async function createOntology() {
     const created = await request<OntologyDefinition>('/api/ontologies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: ontologyName.value, namespace: namespace.value, description: '' }) })
     ontologies.value.unshift(created)
     await openOntology(created.id)
-  } catch (e) { setError(e instanceof Error ? e.message : 'Could not create ontology') }
+  } catch (e) { setError(e instanceof Error ? e.message : 'createOntologyFailed') }
   finally { busy.value = false }
 }
 async function openOntology(id: string) {
   activeOntologyId.value = id
   const ontology = ontologies.value.find(o => o.id === id)
   if (ontology) { ontologyName.value = ontology.name; namespace.value = ontology.namespace }
-  try { model.value = await request<OntologyModel>(`/api/ontologies/${id}/model`); selected.value = null; apiStatus.value = 'Backend connected' }
-  catch (e) { setError(e instanceof Error ? e.message : 'Could not load model') }
+  try { model.value = await request<OntologyModel>(`/api/ontologies/${id}/model`); selected.value = null; apiStatus.value = 'connected' }
+  catch (e) { setError(e instanceof Error ? e.message : 'loadModelFailed') }
 }
 async function saveModel() {
   if (!activeOntologyId.value) return
   busy.value = true; errorMessage.value = ''
   try {
     model.value = await request<OntologyModel>(`/api/ontologies/${activeOntologyId.value}/model`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(model.value) })
-    apiStatus.value = 'All changes saved'
-  } catch (e) { setError(e instanceof Error ? e.message : 'Could not save model') }
+    apiStatus.value = 'saved'
+  } catch (e) { setError(e instanceof Error ? e.message : 'saveModelFailed') }
   finally { busy.value = false }
 }
 function openClassDialog() { draftClass.value = { label: '', comment: '', localName: '' }; dialog.value = 'class' }
@@ -83,23 +87,23 @@ function addClass() {
   const local = draftClass.value.localName.trim() || draftClass.value.label.trim().replace(/\s+/g, '')
   if (!draftClass.value.label.trim() || !local) return
   const uri = makeUri(local)
-  if (model.value.classes.some(c => c.uri === uri)) { setError('A class with this URI already exists'); return }
+  if (model.value.classes.some(c => c.uri === uri)) { setError(t('classUriExists')); return }
   model.value.classes.push({ id: newId(), uri, label: draftClass.value.label.trim(), comment: draftClass.value.comment, superClassUri: null })
   selected.value = { type: 'class', id: model.value.classes.at(-1)!.id }
   dialog.value = null
   void saveModel()
 }
 function openPropertyDialog() {
-  if (model.value.classes.length < 1) { setError('Create at least one class before adding a property'); return }
+  if (model.value.classes.length < 1) { setError(t('createClassFirst')); return }
   draftProperty.value = { label: '', comment: '', localName: '', kind: 'OBJECT', domainUri: model.value.classes[0].uri, rangeUri: model.value.classes[Math.min(1, model.value.classes.length - 1)].uri }
   dialog.value = 'property'
 }
 function addProperty() {
   const local = draftProperty.value.localName.trim() || draftProperty.value.label.trim().replace(/\s+/g, '')
   if (!draftProperty.value.label.trim() || !local || !draftProperty.value.domainUri || !draftProperty.value.rangeUri) return
-  if (draftProperty.value.kind === 'OBJECT' && draftProperty.value.domainUri === draftProperty.value.rangeUri) { setError('Choose different domain and range classes'); return }
+  if (draftProperty.value.kind === 'OBJECT' && draftProperty.value.domainUri === draftProperty.value.rangeUri) { setError(t('differentDomainRange')); return }
   const uri = makeUri(local)
-  if (model.value.properties.some(p => p.uri === uri)) { setError('A property with this URI already exists'); return }
+  if (model.value.properties.some(p => p.uri === uri)) { setError(t('propertyUriExists')); return }
   const item: OntologyProperty = { id: newId(), uri, label: draftProperty.value.label.trim(), comment: draftProperty.value.comment, kind: draftProperty.value.kind, domainUri: draftProperty.value.domainUri, rangeUri: draftProperty.value.rangeUri }
   model.value.properties.push(item)
   selected.value = { type: 'property', id: item.id }
@@ -113,11 +117,18 @@ function removeSelected() {
   if (!selected.value) return
   if (selected.value.type === 'class') {
     const cls = model.value.classes.find(c => c.id === selected.value!.id)
-    if (cls && model.value.properties.some(p => p.domainUri === cls.uri || (p.kind === 'OBJECT' && p.rangeUri === cls.uri))) { setError('This class is referenced by a property. Remove those properties first.'); return }
+    if (cls && model.value.properties.some(p => p.domainUri === cls.uri || (p.kind === 'OBJECT' && p.rangeUri === cls.uri))) { setError(t('classInUse')); return }
     model.value.classes = model.value.classes.filter(c => c.id !== selected.value!.id)
   } else model.value.properties = model.value.properties.filter(p => p.id !== selected.value!.id)
   selected.value = null
   void saveModel()
+}
+function chooseImport() { (document.getElementById('turtle-import') as HTMLInputElement | null)?.click() }
+async function importTurtle(event: Event) {
+ const input=event.target as HTMLInputElement; const file=input.files?.[0]; if(!file||!activeOntologyId.value)return;
+ busy.value=true;errorMessage.value='';
+ try { const turtle=await file.text(); model.value=await request<OntologyModel>(`/api/ontologies/${activeOntologyId.value}/import`,{method:'POST',headers:{'Content-Type':'text/turtle; charset=utf-8'},body:turtle});selected.value=null;apiStatus.value='saved'; }
+ catch(e){setError(e instanceof Error?e.message:t('importFailed'));} finally{busy.value=false;input.value='';}
 }
 async function exportTurtle() {
   if (!activeOntologyId.value) return
@@ -126,9 +137,9 @@ async function exportTurtle() {
     if (!response.ok) throw new Error(await response.text())
     const blob = await response.blob(); const url = URL.createObjectURL(blob)
     const a = document.createElement('a'); a.href = url; a.download = 'ontology.ttl'; a.click(); URL.revokeObjectURL(url)
-  } catch (e) { setError(e instanceof Error ? e.message : 'Export failed') }
+  } catch (e) { setError(e instanceof Error ? e.message : t('exportFailed')) }
 }
-onMounted(() => { void loadOntologies() })
+onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale)||'zh-CN'; void loadOntologies() })
 </script>
 
 <template>
@@ -136,99 +147,98 @@ onMounted(() => { void loadOntologies() })
     <header class="topbar">
       <div class="brand"><div class="brand-mark">O</div><div><strong>OStudio</strong><small>Enterprise Ontology Studio</small></div></div>
       <div class="top-actions">
-        <el-tag :type="apiStatus.includes('connected') || apiStatus.includes('saved') ? 'success' : 'info'" effect="plain">{{ apiStatus }}</el-tag>
-        <el-button :disabled="!activeOntologyId" :loading="busy" @click="saveModel">Save model</el-button>
-        <el-button type="primary" :disabled="!activeOntologyId" @click="exportTurtle">Export Turtle</el-button>
+        <el-select :model-value="locale" size="small" class="language-select" @change="setLocale"><el-option label="简体中文" value="zh-CN" /><el-option label="English" value="en-US" /></el-select>
+        <el-tag :type="apiStatus === 'connected' || apiStatus === 'saved' ? 'success' : 'info'" effect="plain">{{ t(apiStatus) }}</el-tag>
+        <el-button :disabled="!activeOntologyId" :loading="busy" @click="saveModel">{{ t('saveModel') }}</el-button>
+        <input id="turtle-import" type="file" accept=".ttl,.turtle,text/turtle" hidden @change="importTurtle" />
+        <el-button :disabled="!activeOntologyId" @click="chooseImport">{{ t('importTurtle') }}</el-button>
+        <el-button type="primary" :disabled="!activeOntologyId" @click="exportTurtle">{{ t('exportTurtle') }}</el-button>
       </div>
     </header>
     <div class="workspace">
       <aside class="sidebar">
-        <div class="side-heading">WORKSPACE</div>
-        <div class="nav-item active">◇ Ontology Model</div>
-        <div class="side-heading section-gap">ONTOLOGIES</div>
-        <el-select v-model="activeOntologyId" placeholder="Select ontology" class="full-width" @change="openOntology">
+        <div class="side-heading">{{ t('workspace') }}</div>
+        <div class="nav-item active">◇ {{ t('ontologyModel') }}</div>
+        <div class="side-heading section-gap">{{ t('ontologies') }}</div>
+        <el-select v-model="activeOntologyId" :placeholder="t('selectOntology')" class="full-width" @change="openOntology">
           <el-option v-for="o in ontologies" :key="o.id" :label="o.name" :value="o.id" />
         </el-select>
         <div class="create-panel">
-          <el-input v-model="ontologyName" placeholder="Ontology name" />
-          <el-input v-model="namespace" placeholder="Namespace URI" />
-          <el-button type="primary" plain class="full-width" :loading="busy" @click="createOntology">＋ New ontology</el-button>
+          <el-input v-model="ontologyName" :placeholder="t('ontologyName')" />
+          <el-input v-model="namespace" :placeholder="t('namespaceUri')" />
+          <el-button type="primary" plain class="full-width" :loading="busy" @click="createOntology">＋ {{ t('newOntology') }}</el-button>
         </div>
-        <div class="side-heading section-gap">MODEL ELEMENTS</div>
-        <el-button class="full-width add-button" @click="openClassDialog">＋ Add class</el-button>
-        <el-button class="full-width add-button" @click="openPropertyDialog">＋ Add property / relation</el-button>
+        <div class="side-heading section-gap">{{ t('modelElements') }}</div>
+        <el-button class="full-width add-button" @click="openClassDialog">＋ {{ t('addClass') }}</el-button>
+        <el-button class="full-width add-button" @click="openPropertyDialog">＋ {{ t('addProperty') }}</el-button>
         <div class="element-list">
-          <div class="element-caption">CLASSES · {{ model.classes.length }}</div>
+          <div class="element-caption">{{ t('classes') }} · {{ model.classes.length }}</div>
           <button v-for="c in model.classes" :key="c.id" class="element-row" :class="{ chosen: selected?.type === 'class' && selected.id === c.id }" @click="selected = { type: 'class', id: c.id }"><span class="class-dot">◇</span>{{ c.label }}</button>
-          <div class="element-caption property-caption">PROPERTIES · {{ model.properties.length }}</div>
+          <div class="element-caption property-caption">{{ t('properties') }} · {{ model.properties.length }}</div>
           <button v-for="p in model.properties" :key="p.id" class="element-row" :class="{ chosen: selected?.type === 'property' && selected.id === p.id }" @click="selectProperty(p.id)"><span class="property-dot">⌁</span>{{ p.label }}<el-tag size="small" effect="plain">{{ p.kind === 'OBJECT' ? 'REL' : 'DATA' }}</el-tag></button>
         </div>
       </aside>
-
       <main class="canvas-area">
         <div class="canvas-toolbar">
-          <div><strong>{{ ontologyName || 'Ontology Canvas' }}</strong><span>Classes are nodes · Object properties are relationships · Datatype properties are attributes</span></div>
-          <div class="toolbar-actions"><el-tag effect="plain">{{ model.classes.length }} classes</el-tag><el-tag effect="plain">{{ model.properties.length }} properties</el-tag></div>
+          <div><strong>{{ ontologyName || t('ontologyCanvas') }}</strong><span>{{ t('canvasHint') }}</span></div>
+          <div class="toolbar-actions"><el-tag effect="plain">{{ model.classes.length }} {{ t('classes') }}</el-tag><el-tag effect="plain">{{ model.properties.length }} {{ t('properties') }}</el-tag></div>
         </div>
-        <div v-if="!activeOntologyId" class="canvas-empty"><div class="empty-glyph">◇</div><strong>Create or select an ontology</strong><p>Your semantic model will appear here.</p></div>
+        <div v-if="!activeOntologyId" class="canvas-empty"><div class="empty-glyph">◇</div><strong>{{ t('createOrSelect') }}</strong><p>{{ t('canvasEmpty') }}</p></div>
         <VueFlow v-else :nodes="nodes" :edges="edges" fit-view-on-init class="ontology-flow" @node-click="selectNode" @edge-click="selectEdge">
-          <template #node-default="{ data }">
-            <div class="concept-node" :class="{ 'node-selected': data.selected }"><span class="node-icon">◇</span><strong>{{ data.label }}</strong><small>owl:Class</small></div>
-          </template>
+          <template #node-default="{ data }"><div class="concept-node" :class="{ 'node-selected': data.selected }"><span class="node-icon">◇</span><strong>{{ data.label }}</strong><small>owl:Class</small></div></template>
           <template #edge-label="{ label }"><span class="edge-label">{{ label }}</span></template>
         </VueFlow>
       </main>
-
       <aside class="inspector">
-        <div class="side-heading">MODEL INSPECTOR</div>
+        <div class="side-heading">{{ t('modelInspector') }}</div>
         <template v-if="selectedClass">
-          <div class="inspector-title"><span class="class-dot">◇</span><div><strong>Class</strong><small>owl:Class</small></div></div>
+          <div class="inspector-title"><span class="class-dot">◇</span><div><strong>{{ t('class') }}</strong><small>owl:Class</small></div></div>
           <el-form label-position="top" size="small" class="inspector-form">
-            <el-form-item label="Label"><el-input v-model="selectedClass.label" /></el-form-item>
+            <el-form-item :label="t('label')"><el-input v-model="selectedClass.label" /></el-form-item>
             <el-form-item label="URI"><el-input v-model="selectedClass.uri" /></el-form-item>
-            <el-form-item label="Comment"><el-input v-model="selectedClass.comment" type="textarea" :rows="3" /></el-form-item>
+            <el-form-item :label="t('comment')"><el-input v-model="selectedClass.comment" type="textarea" :rows="3" /></el-form-item>
           </el-form>
-          <el-button type="primary" class="full-width" :loading="busy" @click="saveModel">Save class</el-button>
-          <el-button class="full-width danger-button" @click="removeSelected">Delete class</el-button>
-          <div class="inspector-note">A class represents a business concept or entity. Object properties connect classes; datatype properties describe their attributes.</div>
+          <el-button type="primary" class="full-width" :loading="busy" @click="saveModel">{{ t('saveClass') }}</el-button>
+          <el-button class="full-width danger-button" @click="removeSelected">{{ t('deleteClass') }}</el-button>
+          <div class="inspector-note">{{ t('classHelp') }}</div>
         </template>
         <template v-else-if="selectedProperty">
-          <div class="inspector-title"><span class="property-dot">⌁</span><div><strong>{{ selectedProperty.kind === 'OBJECT' ? 'Object property' : 'Datatype property' }}</strong><small>{{ selectedProperty.kind === 'OBJECT' ? 'owl:ObjectProperty' : 'owl:DatatypeProperty' }}</small></div></div>
+          <div class="inspector-title"><span class="property-dot">⌁</span><div><strong>{{ selectedProperty.kind === 'OBJECT' ? t('objectProperty') : t('datatypeProperty') }}</strong><small>{{ selectedProperty.kind === 'OBJECT' ? 'owl:ObjectProperty' : 'owl:DatatypeProperty' }}</small></div></div>
           <el-form label-position="top" size="small" class="inspector-form">
-            <el-form-item label="Label"><el-input v-model="selectedProperty.label" /></el-form-item>
+            <el-form-item :label="t('label')"><el-input v-model="selectedProperty.label" /></el-form-item>
             <el-form-item label="URI"><el-input v-model="selectedProperty.uri" /></el-form-item>
-            <el-form-item label="Comment"><el-input v-model="selectedProperty.comment" type="textarea" :rows="2" /></el-form-item>
-            <el-form-item label="Domain (Class)"><el-select v-model="selectedProperty.domainUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select></el-form-item>
-            <el-form-item label="Range"><el-select v-if="selectedProperty.kind === 'OBJECT'" v-model="selectedProperty.rangeUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select><el-select v-else v-model="selectedProperty.rangeUri" class="full-width"><el-option v-for="d in ['string','integer','decimal','boolean','date','dateTime']" :key="d" :label="'xsd:' + d" :value="'http://www.w3.org/2001/XMLSchema#' + d" /></el-select></el-form-item>
+            <el-form-item :label="t('comment')"><el-input v-model="selectedProperty.comment" type="textarea" :rows="2" /></el-form-item>
+            <el-form-item :label="t('domainClass')"><el-select v-model="selectedProperty.domainUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select></el-form-item>
+            <el-form-item :label="t('range')"><el-select v-if="selectedProperty.kind === 'OBJECT'" v-model="selectedProperty.rangeUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select><el-select v-else v-model="selectedProperty.rangeUri" class="full-width"><el-option v-for="d in ['string','integer','decimal','boolean','date','dateTime']" :key="d" :label="'xsd:' + d" :value="'http://www.w3.org/2001/XMLSchema#' + d" /></el-select></el-form-item>
           </el-form>
-          <el-button type="primary" class="full-width" :loading="busy" @click="saveModel">Save property</el-button>
-          <el-button class="full-width danger-button" @click="removeSelected">Delete property</el-button>
+          <el-button type="primary" class="full-width" :loading="busy" @click="saveModel">{{ t('saveProperty') }}</el-button>
+          <el-button class="full-width danger-button" @click="removeSelected">{{ t('deleteProperty') }}</el-button>
         </template>
         <template v-else>
-          <div class="inspector-empty"><div class="empty-icon">◇</div><strong>Model overview</strong><p>Select a class or relationship on the canvas, or choose an element from the model tree.</p></div>
-          <div class="stat-row"><span>Classes</span><strong>{{ model.classes.length }}</strong></div>
-          <div class="stat-row"><span>Object properties</span><strong>{{ model.properties.filter(p => p.kind === 'OBJECT').length }}</strong></div>
-          <div class="stat-row"><span>Datatype properties</span><strong>{{ model.properties.filter(p => p.kind === 'DATATYPE').length }}</strong></div>
-          <div class="stat-row"><span>Engine</span><strong>Apache Jena</strong></div>
+          <div class="inspector-empty"><div class="empty-icon">◇</div><strong>{{ t('modelOverview') }}</strong><p>{{ t('inspectorHint') }}</p></div>
+          <div class="stat-row"><span>{{ t('classes') }}</span><strong>{{ model.classes.length }}</strong></div>
+          <div class="stat-row"><span>{{ t('objectProperties') }}</span><strong>{{ model.properties.filter(p => p.kind === 'OBJECT').length }}</strong></div>
+          <div class="stat-row"><span>{{ t('datatypeProperties') }}</span><strong>{{ model.properties.filter(p => p.kind === 'DATATYPE').length }}</strong></div>
+          <div class="stat-row"><span>{{ t('engine') }}</span><strong>Apache Jena</strong></div>
         </template>
       </aside>
     </div>
     <el-alert v-if="errorMessage" class="error-toast" :title="errorMessage" type="error" show-icon closable @close="errorMessage = ''" />
-    <el-dialog v-model="dialog" :title="dialog === 'class' ? 'Add class' : 'Add property'" width="480px">
+    <el-dialog v-model="dialog" :title="dialog === 'class' ? t('addClass') : t('addProperty')" width="480px">
       <el-form v-if="dialog === 'class'" label-position="top">
-        <el-form-item label="Class label" required><el-input v-model="draftClass.label" placeholder="e.g. Equipment" /></el-form-item>
-        <el-form-item label="URI local name"><el-input v-model="draftClass.localName" placeholder="Equipment (optional)" /></el-form-item>
-        <el-form-item label="Comment"><el-input v-model="draftClass.comment" type="textarea" /></el-form-item>
+        <el-form-item :label="t('classLabel')" required><el-input v-model="draftClass.label" :placeholder="t('equipmentExample')" /></el-form-item>
+        <el-form-item :label="t('uriLocalName')"><el-input v-model="draftClass.localName" :placeholder="t('equipmentOptional')" /></el-form-item>
+        <el-form-item :label="t('comment')"><el-input v-model="draftClass.comment" type="textarea" /></el-form-item>
       </el-form>
       <el-form v-else label-position="top">
-        <el-form-item label="Property kind"><el-radio-group v-model="draftProperty.kind"><el-radio-button value="OBJECT">Object relation</el-radio-button><el-radio-button value="DATATYPE">Data attribute</el-radio-button></el-radio-group></el-form-item>
-        <el-form-item label="Label" required><el-input v-model="draftProperty.label" placeholder="e.g. located at / asset code" /></el-form-item>
-        <el-form-item label="URI local name"><el-input v-model="draftProperty.localName" placeholder="Optional" /></el-form-item>
-        <el-form-item label="Domain class"><el-select v-model="draftProperty.domainUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select></el-form-item>
-        <el-form-item label="Range"><el-select v-if="draftProperty.kind === 'OBJECT'" v-model="draftProperty.rangeUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select><el-select v-else v-model="draftProperty.rangeUri" class="full-width"><el-option v-for="d in ['string','integer','decimal','boolean','date','dateTime']" :key="d" :label="'xsd:' + d" :value="'http://www.w3.org/2001/XMLSchema#' + d" /></el-select></el-form-item>
-        <el-form-item label="Comment"><el-input v-model="draftProperty.comment" type="textarea" /></el-form-item>
+        <el-form-item :label="t('propertyKind')"><el-radio-group v-model="draftProperty.kind"><el-radio-button value="OBJECT">{{ t('objectRelation') }}</el-radio-button><el-radio-button value="DATATYPE">{{ t('dataAttribute') }}</el-radio-button></el-radio-group></el-form-item>
+        <el-form-item :label="t('label')" required><el-input v-model="draftProperty.label" :placeholder="t('propertyExample')" /></el-form-item>
+        <el-form-item :label="t('uriLocalName')"><el-input v-model="draftProperty.localName" :placeholder="t('optional')" /></el-form-item>
+        <el-form-item :label="t('domainClass')"><el-select v-model="draftProperty.domainUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select></el-form-item>
+        <el-form-item :label="t('range')"><el-select v-if="draftProperty.kind === 'OBJECT'" v-model="draftProperty.rangeUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select><el-select v-else v-model="draftProperty.rangeUri" class="full-width"><el-option v-for="d in ['string','integer','decimal','boolean','date','dateTime']" :key="d" :label="'xsd:' + d" :value="'http://www.w3.org/2001/XMLSchema#' + d" /></el-select></el-form-item>
+        <el-form-item :label="t('comment')"><el-input v-model="draftProperty.comment" type="textarea" /></el-form-item>
       </el-form>
-      <template #footer><el-button @click="dialog = null">Cancel</el-button><el-button type="primary" @click="dialog === 'class' ? addClass() : addProperty()">Create</el-button></template>
+      <template #footer><el-button @click="dialog = null">{{ t('cancel') }}</el-button><el-button type="primary" @click="dialog === 'class' ? addClass() : addProperty()">{{ t('create') }}</el-button></template>
     </el-dialog>
   </div>
 </template>
