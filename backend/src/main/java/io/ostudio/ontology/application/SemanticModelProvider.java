@@ -15,7 +15,7 @@ public class SemanticModelProvider {
   if(versionId==null)selected=versions.get(0);
   else selected=versions.stream().filter(v->v.id().equals(versionId)).findFirst().orElseThrow(()->new IllegalArgumentException("Version does not belong to this ontology: "+versionId));
   var snapshot=versionService.get(ontologyId,selected.id());
-  return new Snapshot(snapshot.summary(),snapshot.model());
+  return new Snapshot(snapshot.version(),snapshot.model());
  }
  public record Snapshot(OntologyVersionSummary version,OntologyModel model){}
 }
