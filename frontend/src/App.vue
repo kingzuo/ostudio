@@ -54,8 +54,31 @@ const draftProperty = ref({ label: '', comment: '', localName: '', kind: 'OBJECT
 
 const selectedClass = computed(() => selected.value?.type === 'class' ? model.value.classes.find(c => c.id === selected.value?.id) ?? null : null)
 const selectedProperty = computed(() => selected.value?.type === 'property' ? model.value.properties.find(p => p.id === selected.value?.id) ?? null : null)
+type CanvasPosition = { x: number; y: number }
+const canvasPositions = ref<Record<string, CanvasPosition>>({})
+const canvasStorageKey = (ontologyId: string) => `ostudio-canvas-layout:${ontologyId}`
+function loadCanvasLayout(ontologyId: string) {
+  try {
+    const stored = localStorage.getItem(canvasStorageKey(ontologyId))
+    canvasPositions.value = stored ? JSON.parse(stored) as Record<string, CanvasPosition> : {}
+  } catch {
+    canvasPositions.value = {}
+  }
+}
+function saveCanvasLayout() {
+  if (!activeOntologyId.value) return
+  localStorage.setItem(canvasStorageKey(activeOntologyId.value), JSON.stringify(canvasPositions.value))
+}
+function onNodeDragStop(event: { node: Node }) {
+  canvasPositions.value = {
+    ...canvasPositions.value,
+    [event.node.id]: { x: event.node.position.x, y: event.node.position.y }
+  }
+  saveCanvasLayout()
+}
 const nodes = computed<Node[]>(() => model.value.classes.map((c, i) => ({
-  id: c.id, type: 'default', position: { x: 90 + (i % 3) * 270, y: 90 + Math.floor(i / 3) * 190 },
+  id: c.id, type: 'default',
+  position: canvasPositions.value[c.id] ?? { x: 90 + (i % 3) * 270, y: 90 + Math.floor(i / 3) * 190 },
   data: { label: c.label, uri: c.uri, selected: selected.value?.type === 'class' && selected.value.id === c.id }
 })))
 const edges = computed<Edge[]>(() => model.value.properties.filter(p => p.kind === 'OBJECT').map(p => ({
@@ -130,6 +153,7 @@ async function createOntology() {
 }
 async function openOntology(id: string) {
   activeOntologyId.value = id
+  loadCanvasLayout(id)
   const ontology = ontologies.value.find(o => o.id === id)
   if (ontology) { ontologyName.value = ontology.name; namespace.value = ontology.namespace }
   try { model.value = await request<OntologyModel>(`/api/ontologies/${id}/model`); workflow.value = await request<OntologyWorkflowStatus>(`/api/ontologies/${id}/workflow`); selected.value = null; apiStatus.value = 'connected' }
@@ -176,6 +200,36 @@ function addProperty() {
 }
 function selectNode(event: NodeMouseEvent) { selected.value = { type: 'class', id: event.node.id } }
 function selectEdge(event: { edge: Edge }) { selected.value = { type: 'property', id: event.edge.id } }
+function createRelationFromConnection(connection: Connection) {
+  if (!['ADMIN', 'MODELER'].includes(currentRole.value)) return
+  if (!connection.source || !connection.target) return
+  const source = model.value.classes.find(item => item.id === connection.source)
+  const target = model.value.classes.find(item => item.id === connection.target)
+  if (!source || !target) return
+
+  const suggested = `${localName(source.uri)}To${localName(target.uri)}`
+  const label = window.prompt(t('relationLabelPrompt'), suggested)
+  if (label === null || !label.trim()) return
+
+  const baseLocalName = label.trim().replace(/\\s+/g, '')
+  let local = baseLocalName
+  let suffix = 2
+  while (model.value.properties.some(item => item.uri === makeUri(local))) {
+    local = `${baseLocalName}${suffix++}`
+  }
+  const relation: OntologyProperty = {
+    id: newId(),
+    uri: makeUri(local),
+    label: label.trim(),
+    comment: '',
+    kind: 'OBJECT',
+    domainUri: source.uri,
+    rangeUri: target.uri
+  }
+  model.value.properties.push(relation)
+  selected.value = { type: 'property', id: relation.id }
+  void saveModel()
+}
 function selectProperty(id: string) { selected.value = { type: 'property', id } }
 function removeSelected() {
   if (!selected.value) return
@@ -343,7 +397,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
           <div class="toolbar-actions"><el-tag effect="plain">{{ model.classes.length }} {{ t('classes') }}</el-tag><el-tag effect="plain">{{ model.properties.length }} {{ t('properties') }}</el-tag></div>
         </div>
         <div v-if="!activeOntologyId" class="canvas-empty"><div class="empty-glyph">◇</div><strong>{{ t('createOrSelect') }}</strong><p>{{ t('canvasEmpty') }}</p></div>
-        <VueFlow v-else :nodes="nodes" :edges="edges" fit-view-on-init class="ontology-flow" @node-click="selectNode" @edge-click="selectEdge">
+        <VueFlow v-else :nodes="nodes" :edges="edges" fit-view-on-init class="ontology-flow" @node-click="selectNode" @edge-click="selectEdge" @node-drag-stop="onNodeDragStop" @connect="createRelationFromConnection">
           <template #node-default="{ data }"><div class="concept-node" :class="{ 'node-selected': data.selected }"><span class="node-icon">◇</span><strong>{{ data.label }}</strong><small>owl:Class</small></div></template>
           <template #edge-label="{ label }"><span class="edge-label">{{ label }}</span></template>
         </VueFlow>
