@@ -336,6 +336,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       </div>
       <el-alert :title="t('immutableVersionHint')" type="info" :closable="false" show-icon />
       <el-alert :title="t('publishRequiresApproval')" type="warning" :closable="false" show-icon />
+      <el-alert :title="t('workflowSecurityNote')" type="error" :closable="false" show-icon />
       <div class="version-publish-row">
         <el-select v-model="compareFromId" :placeholder="t('compareFrom')" style="flex:1"><el-option v-for="v in versions" :key="v.id" :label="'v' + v.versionNumber + ' · ' + v.label" :value="v.id" /></el-select>
         <el-select v-model="compareToId" :placeholder="t('compareTo')" style="flex:1"><el-option v-for="v in versions" :key="v.id" :label="'v' + v.versionNumber + ' · ' + v.label" :value="v.id" /></el-select>

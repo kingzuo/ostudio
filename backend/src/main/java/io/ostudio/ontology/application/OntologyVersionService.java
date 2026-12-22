@@ -45,6 +45,7 @@ public class OntologyVersionService {
  }
  @Transactional
  public OntologyWorkflowStatus review(UUID ontologyId,boolean approved,String comment){
+  if(!approved&&(comment==null||comment.isBlank()))throw new IllegalArgumentException("A rejection comment is required");
   var w=workspaceRepository.findByIdForUpdate(ontologyId).orElseThrow(()->new OntologyNotFoundException(ontologyId));
   w.review(approved,comment);workspaceRepository.saveAndFlush(w);
   return new OntologyWorkflowStatus(w.getId(),w.getWorkflowStatus(),w.getReviewComment(),w.getSubmittedAt(),w.getReviewedAt());
