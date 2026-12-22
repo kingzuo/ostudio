@@ -23,7 +23,7 @@ jobs:
       - name: Validate deployment secrets
         env:
           ALIYUN_HOST: ${{ secrets.ALIYUN_HOST }}
-          ALIYUN_USER: ${{ secrets.ALIYUN_USER }}
+          ALIYUN_USER: ${{ vars.ALIYUN_USER }}
           ALIYUN_SSH_KEY: ${{ secrets.ALIYUN_SSH_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
@@ -38,7 +38,7 @@ jobs:
       - name: Deploy main to production host
         env:
           ALIYUN_HOST: ${{ secrets.ALIYUN_HOST }}
-          ALIYUN_USER: ${{ secrets.ALIYUN_USER }}
+          ALIYUN_USER: ${{ vars.ALIYUN_USER }}
           ALIYUN_SSH_KEY: ${{ secrets.ALIYUN_SSH_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           SSH_PORT: ${{ secrets.SSH_PORT }}
