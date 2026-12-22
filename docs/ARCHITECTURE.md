@@ -32,8 +32,8 @@ OStudio is an enterprise ontology engineering platform. It provides a top-down e
 ## Delivery direction
 
 1. Top-down UOM semantic modeling and governance.
-2. Semantic Runtime: concept search, detail, relationship navigation and context assembly.
-3. SHACL-backed constraint authoring and validation.
+2. Managed UOM constraints and SHACL-backed validation.
+3. Semantic Runtime: concept search, detail, relationship navigation and context assembly.
 4. Business-rule model/DSL.
 5. Semantic mappings to database/API sources.
 6. Agent integration, including MCP tools.
