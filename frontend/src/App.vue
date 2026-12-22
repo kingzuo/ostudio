@@ -83,13 +83,14 @@ async function openOntology(id: string) {
   try { model.value = await request<OntologyModel>(`/api/ontologies/${id}/model`); selected.value = null; apiStatus.value = 'connected' }
   catch (e) { setError(e instanceof Error ? e.message : 'loadModelFailed') }
 }
-async function saveModel() {
-  if (!activeOntologyId.value) return
+async function saveModel(): Promise<boolean> {
+  if (!activeOntologyId.value) return false
   busy.value = true; errorMessage.value = ''
   try {
     model.value = await request<OntologyModel>(`/api/ontologies/${activeOntologyId.value}/model`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(model.value) })
     apiStatus.value = 'saved'
-  } catch (e) { setError(e instanceof Error ? e.message : 'saveModelFailed') }
+    return true
+  } catch (e) { setError(e instanceof Error ? e.message : 'saveModelFailed'); return false }
   finally { busy.value = false }
 }
 function openClassDialog() { draftClass.value = { label: '', comment: '', localName: '' }; dialog.value = 'class' }
@@ -144,6 +145,8 @@ async function openVersionDialog() {
 }
 async function publishVersion() {
   if (!activeOntologyId.value || !versionLabel.value.trim()) return
+  const saved = await saveModel()
+  if (!saved) return
   busy.value = true; errorMessage.value = ''
   try {
     const snapshot = await request<OntologyVersionSnapshot>('/api/ontologies/' + activeOntologyId.value + '/versions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: versionLabel.value.trim() }) })
