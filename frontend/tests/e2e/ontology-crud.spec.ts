@@ -3,6 +3,10 @@ import { signIn, uniqueName } from './helpers';
 
 test.describe('Ontology CRUD workflow', () => {
   test('creates an ontology, creates and removes a class, then deletes the test ontology', async ({ page }) => {
+    test.skip(
+      !process.env.OSTUDIO_TEST_USERNAME || !process.env.OSTUDIO_TEST_PASSWORD,
+      'Authenticated CRUD E2E requires OSTUDIO_TEST_USERNAME and OSTUDIO_TEST_PASSWORD.'
+    );
     await signIn(page);
 
     const ontologyName = uniqueName('E2E Ontology');
