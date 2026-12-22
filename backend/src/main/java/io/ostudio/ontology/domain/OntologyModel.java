@@ -13,17 +13,20 @@ import java.util.Set;
  * <p>UOM is the canonical, engine-independent representation of business semantics.
  * Apache Jena is an adapter and must not define the capabilities of this model.</p>
  */
-public record OntologyModel(List<OntologyClass> classes, List<OntologyProperty> properties) {
+public record OntologyModel(List<OntologyClass> classes, List<OntologyProperty> properties, List<OntologyConstraint> constraints) {
     public OntologyModel {
         classes = List.copyOf(Objects.requireNonNullElse(classes, List.of()));
         properties = List.copyOf(Objects.requireNonNullElse(properties, List.of()));
+        constraints = List.copyOf(Objects.requireNonNullElse(constraints, List.of()));
 
         unique(classes.stream().map(OntologyClass::uri).toList(), "class URI");
         unique(properties.stream().map(OntologyProperty::uri).toList(), "property URI");
+        unique(constraints.stream().map(OntologyConstraint::uri).toList(), "constraint URI");
 
         List<String> ids = new java.util.ArrayList<>();
         classes.forEach(item -> ids.add(item.id()));
         properties.forEach(item -> ids.add(item.id()));
+        constraints.forEach(item -> ids.add(item.id()));
         unique(ids, "ontology element ID");
 
         Set<String> allUris = new HashSet<>();
