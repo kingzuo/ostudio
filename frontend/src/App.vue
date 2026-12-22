@@ -8,6 +8,7 @@ type OntologyDefinition = { id: string; name: string; namespace: string; descrip
 type OntologyClass = { id: string; uri: string; label: string; comment: string; superClassUri: string | null }
 type OntologyProperty = { id: string; uri: string; label: string; comment: string; kind: 'DATATYPE' | 'OBJECT'; domainUri: string; rangeUri: string }
 type OntologyModel = { classes: OntologyClass[]; properties: OntologyProperty[] }
+type OntologyWorkflowStatus = { ontologyId: string; status: 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'REJECTED'; reviewComment: string | null; submittedAt: string | null; reviewedAt: string | null }
 type OntologyVersionSummary = { id: string; ontologyId: string; versionNumber: number; label: string; createdAt: string }
 type OntologyVersionSnapshot = { version: OntologyVersionSummary; model: OntologyModel }
 type VersionChange<T> = { type: 'ADDED' | 'REMOVED' | 'MODIFIED'; before: T | null; after: T | null }
@@ -22,6 +23,7 @@ const ontologyName = ref('Manufacturing Ontology')
 const namespace = ref('https://example.org/manufacturing#')
 const model = ref<OntologyModel>({ classes: [], properties: [] })
 const apiStatus = ref('connecting')
+const workflow = ref<OntologyWorkflowStatus>({ ontologyId: '', status: 'DRAFT', reviewComment: null, submittedAt: null, reviewedAt: null })
 const busy = ref(false)
 const errorMessage = ref('')
 const selected = ref<{ type: 'class' | 'property'; id: string } | null>(null)
@@ -85,7 +87,7 @@ async function openOntology(id: string) {
   activeOntologyId.value = id
   const ontology = ontologies.value.find(o => o.id === id)
   if (ontology) { ontologyName.value = ontology.name; namespace.value = ontology.namespace }
-  try { model.value = await request<OntologyModel>(`/api/ontologies/${id}/model`); selected.value = null; apiStatus.value = 'connected' }
+  try { model.value = await request<OntologyModel>(`/api/ontologies/${id}/model`); workflow.value = await request<OntologyWorkflowStatus>(`/api/ontologies/${id}/workflow`); selected.value = null; apiStatus.value = 'connected' }
   catch (e) { setError(e instanceof Error ? e.message : 'loadModelFailed') }
 }
 async function saveModel(): Promise<boolean> {
@@ -93,6 +95,7 @@ async function saveModel(): Promise<boolean> {
   busy.value = true; errorMessage.value = ''
   try {
     model.value = await request<OntologyModel>(`/api/ontologies/${activeOntologyId.value}/model`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(model.value) })
+    workflow.value = await request<OntologyWorkflowStatus>(`/api/ontologies/${activeOntologyId.value}/workflow`)
     apiStatus.value = 'saved'
     return true
   } catch (e) { setError(e instanceof Error ? e.message : 'saveModelFailed'); return false }
@@ -148,8 +151,30 @@ async function openVersionDialog() {
   versionDialog.value = true; selectedVersion.value = null
   await loadVersions()
 }
+async function refreshWorkflow() {
+  if (!activeOntologyId.value) return
+  workflow.value = await request<OntologyWorkflowStatus>(`/api/ontologies/${activeOntologyId.value}/workflow`)
+}
+async function submitForReview() {
+  if (!activeOntologyId.value) return
+  if (!(await saveModel())) return
+  busy.value = true; errorMessage.value = ''
+  try { workflow.value = await request<OntologyWorkflowStatus>(`/api/ontologies/${activeOntologyId.value}/workflow/submit`, { method: 'POST' }) }
+  catch (e) { setError(e instanceof Error ? e.message : t('submitReviewFailed')) }
+  finally { busy.value = false }
+}
+async function reviewDraft(approved: boolean) {
+  if (!activeOntologyId.value) return
+  const comment = window.prompt(t(approved ? 'approveComment' : 'rejectComment'), '') ?? ''
+  if (!approved && !comment.trim()) { setError(t('rejectCommentRequired')); return }
+  busy.value = true; errorMessage.value = ''
+  try {
+    workflow.value = await request<OntologyWorkflowStatus>(`/api/ontologies/${activeOntologyId.value}/workflow/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ approved, comment }) })
+  } catch (e) { setError(e instanceof Error ? e.message : t('reviewFailed')) }
+  finally { busy.value = false }
+}
 async function publishVersion() {
-  if (!activeOntologyId.value || !versionLabel.value.trim()) return
+  if (!activeOntologyId.value || !versionLabel.value.trim() || workflow.value.status !== 'APPROVED') return
   const saved = await saveModel()
   if (!saved) return
   busy.value = true; errorMessage.value = ''
@@ -176,7 +201,7 @@ async function restoreVersion(versionId: string) {
   busy.value = true; errorMessage.value = ''
   try {
     model.value = await request<OntologyModel>(`/api/ontologies/${activeOntologyId.value}/versions/${versionId}/restore`, { method: 'POST' })
-    selected.value = null; selectedVersion.value = null; comparison.value = null; apiStatus.value = 'saved'
+    selected.value = null; selectedVersion.value = null; comparison.value = null; await refreshWorkflow(); apiStatus.value = 'saved'
   } catch (e) { setError(e instanceof Error ? e.message : t('restoreFailed')) }
   finally { busy.value = false }
 }
@@ -222,6 +247,12 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <div class="top-actions">
         <el-select :model-value="locale" size="small" class="language-select" @change="setLocale"><el-option label="简体中文" value="zh-CN" /><el-option label="English" value="en-US" /></el-select>
         <el-tag :type="apiStatus === 'connected' || apiStatus === 'saved' ? 'success' : 'info'" effect="plain">{{ t(apiStatus) }}</el-tag>
+        <el-tag effect="plain" :type="workflow.status === 'APPROVED' ? 'success' : workflow.status === 'REJECTED' ? 'danger' : workflow.status === 'IN_REVIEW' ? 'warning' : 'info'">{{ t('workflow' + workflow.status) }}</el-tag>
+        <el-button v-if="workflow.status === 'DRAFT' || workflow.status === 'REJECTED'" :disabled="!activeOntologyId" :loading="busy" @click="submitForReview">{{ t('submitReview') }}</el-button>
+        <template v-if="workflow.status === 'IN_REVIEW'">
+          <el-button type="success" :loading="busy" @click="reviewDraft(true)">{{ t('approve') }}</el-button>
+          <el-button type="danger" plain :loading="busy" @click="reviewDraft(false)">{{ t('reject') }}</el-button>
+        </template>
         <el-button :disabled="!activeOntologyId" @click="openVersionDialog">{{ t('versions') }}</el-button>
         <el-button :disabled="!activeOntologyId" :loading="busy" @click="saveModel">{{ t('saveModel') }}</el-button>
         <input id="turtle-import" type="file" accept=".ttl,.turtle,text/turtle" hidden @change="importTurtle" />
@@ -301,9 +332,10 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
     <el-dialog v-model="versionDialog" :title="t('versions')" width="760px">
       <div class="version-publish-row">
         <el-input v-model="versionLabel" :placeholder="t('versionLabel')" maxlength="240" show-word-limit />
-        <el-button type="primary" :disabled="!versionLabel.trim()" :loading="busy" @click="publishVersion">{{ t('publishVersion') }}</el-button>
+        <el-button type="primary" :disabled="!versionLabel.trim() || workflow.status !== 'APPROVED'" :loading="busy" @click="publishVersion">{{ t('publishVersion') }}</el-button>
       </div>
       <el-alert :title="t('immutableVersionHint')" type="info" :closable="false" show-icon />
+      <el-alert :title="t('publishRequiresApproval')" type="warning" :closable="false" show-icon />
       <div class="version-publish-row">
         <el-select v-model="compareFromId" :placeholder="t('compareFrom')" style="flex:1"><el-option v-for="v in versions" :key="v.id" :label="'v' + v.versionNumber + ' · ' + v.label" :value="v.id" /></el-select>
         <el-select v-model="compareToId" :placeholder="t('compareTo')" style="flex:1"><el-option v-for="v in versions" :key="v.id" :label="'v' + v.versionNumber + ' · ' + v.label" :value="v.id" /></el-select>

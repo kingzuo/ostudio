@@ -18,6 +18,7 @@ public class OntologyController {
  public record CreateOntologyRequest(@NotBlank String name,@NotBlank String namespace,String description){}
  public record ValidateRequest(@NotBlank String shapesTurtle,@NotBlank String dataTurtle){}
  public record PublishVersionRequest(@NotBlank String label){}
+ public record ReviewRequest(boolean approved,String comment){}
  @GetMapping public List<OntologyDefinition> list(){return service.list();}
  @PostMapping public OntologyDefinition create(@Valid @RequestBody CreateOntologyRequest req){return service.create(req.name(),req.namespace(),req.description());}
  @GetMapping("/{id}") public OntologyDefinition get(@PathVariable UUID id){return service.get(id);}
@@ -26,6 +27,9 @@ public class OntologyController {
  @GetMapping(value="/{id}/export",produces="text/turtle") public String export(@PathVariable UUID id){return service.exportTurtle(id);}
  @PostMapping(value="/{id}/import",consumes="text/turtle") public OntologyModel importTurtle(@PathVariable UUID id,@RequestBody String turtle){return service.importTurtle(id,turtle);}
  @PostMapping(value="/{id}/validate",consumes=MediaType.APPLICATION_JSON_VALUE) public io.ostudio.ontology.engine.ShaclValidationResult validate(@PathVariable UUID id,@Valid @RequestBody ValidateRequest request){return service.validate(id,request.shapesTurtle(),request.dataTurtle());}
+ @GetMapping("/{id}/workflow") public OntologyWorkflowStatus workflow(@PathVariable UUID id){return versionService.workflowStatus(id);}
+ @PostMapping("/{id}/workflow/submit") public OntologyWorkflowStatus submit(@PathVariable UUID id){return versionService.submitForReview(id);}
+ @PostMapping(value="/{id}/workflow/review",consumes=MediaType.APPLICATION_JSON_VALUE) public OntologyWorkflowStatus review(@PathVariable UUID id,@RequestBody ReviewRequest request){return versionService.review(id,request.approved(),request.comment());}
  @PostMapping(value="/{id}/versions",consumes=MediaType.APPLICATION_JSON_VALUE) public OntologyVersionSnapshot publishVersion(@PathVariable UUID id,@Valid @RequestBody PublishVersionRequest request){return versionService.publish(id,request.label());}
  @GetMapping("/{id}/versions") public List<OntologyVersionSummary> listVersions(@PathVariable UUID id){return versionService.list(id);}
  @GetMapping("/{id}/versions/compare") public OntologyVersionComparison compareVersions(@PathVariable UUID id,@RequestParam UUID from,@RequestParam UUID to){return versionService.compare(id,from,to);}
