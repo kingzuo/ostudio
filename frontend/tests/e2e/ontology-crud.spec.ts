@@ -1,0 +1,82 @@
+import { test, expect } from '@playwright/test';
+import { signIn, uniqueName } from './helpers';
+
+test.describe('Ontology CRUD workflow', () => {
+  test('creates an ontology, creates and removes a class, then deletes the test ontology', async ({ page }) => {
+    await signIn(page);
+
+    const ontologyName = uniqueName('E2E Ontology');
+    const namespace = `https://example.org/e2e/${Date.now()}#`;
+    const ontologyCreateResponse = page.waitForResponse(response =>
+      response.url().includes('/api/ontologies') &&
+      response.request().method() === 'POST' &&
+      response.status() >= 200 && response.status() < 300
+    );
+
+    const createPanel = page.locator('.create-panel');
+    await createPanel.locator('input').nth(0).fill(ontologyName);
+    await createPanel.locator('input').nth(1).fill(namespace);
+    await createPanel.getByRole('button', { name: /新建本体/ }).click();
+
+    const createdResponse = await ontologyCreateResponse;
+    const createdOntology = await createdResponse.json() as { id: string; name: string };
+    expect(createdOntology.id).toBeTruthy();
+    expect(createdOntology.name).toBe(ontologyName);
+    await expect(page.locator('.canvas-toolbar')).toContainText(ontologyName);
+
+    // Creating a class must send a model PUT; this catches inert modal buttons
+    // and click handlers that never reach the backend.
+    await page.getByRole('button', { name: /添加类/ }).click();
+    const classDialog = page.locator('.el-dialog').filter({ hasText: '添加类' });
+    await expect(classDialog).toBeVisible();
+    const className = uniqueName('E2E Class');
+    await classDialog.locator('input').nth(0).fill(className);
+
+    const createClassResponse = page.waitForResponse(response =>
+      response.url().includes(`/api/ontologies/${createdOntology.id}/model`) &&
+      response.request().method() === 'PUT'
+    );
+    await classDialog.getByRole('button', { name: '创建' }).click();
+    const classSave = await createClassResponse;
+    expect(classSave.ok()).toBeTruthy();
+    await expect(classDialog).toBeHidden();
+    await expect(page.locator('.element-list')).toContainText(className);
+
+    // Verify persistence by reloading the ontology model from the API.
+    const modelResponse = await page.request.get(
+      `/api/ontologies/${createdOntology.id}/model`,
+      { headers: { Authorization: 'Basic ' + Buffer.from(
+        `${process.env.OSTUDIO_TEST_USERNAME}:${process.env.OSTUDIO_TEST_PASSWORD}`
+      ).toString('base64') } }
+    );
+    expect(modelResponse.ok()).toBeTruthy();
+    const model = await modelResponse.json() as { classes: Array<{ label: string }> };
+    expect(model.classes.some(item => item.label === className)).toBeTruthy();
+
+    // Select the class and remove it through the inspector.
+    await page.locator('.element-row').filter({ hasText: className }).click();
+    await page.getByRole('button', { name: '删除类' }).click();
+    const deleteClassResponse = page.waitForResponse(response =>
+      response.url().includes(`/api/ontologies/${createdOntology.id}/model`) &&
+      response.request().method() === 'PUT'
+    );
+    // The click starts the asynchronous save; wait for the model update.
+    const deleteSave = await deleteClassResponse;
+    expect(deleteSave.ok()).toBeTruthy();
+    await expect(page.locator('.element-list')).not.toContainText(className);
+
+    // Ontology deletion is admin-only and protected by a browser confirmation.
+    const deleteOntologyButton = page.getByRole('button', { name: '删除本体' });
+    await expect(deleteOntologyButton).toBeVisible();
+    page.once('dialog', dialog => dialog.accept());
+    const deleteOntologyResponse = page.waitForResponse(response =>
+      response.url().includes(`/api/ontologies/${createdOntology.id}`) &&
+      response.request().method() === 'DELETE'
+    );
+    await deleteOntologyButton.click();
+    const deleted = await deleteOntologyResponse;
+    expect(deleted.ok()).toBeTruthy();
+    await expect(page.locator('.create-panel')).toBeVisible();
+    await expect(page.locator('.canvas-toolbar')).not.toContainText(ontologyName);
+  });
+});
