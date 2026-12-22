@@ -10,6 +10,8 @@ type OntologyProperty = { id: string; uri: string; label: string; comment: strin
 type OntologyModel = { classes: OntologyClass[]; properties: OntologyProperty[] }
 type OntologyVersionSummary = { id: string; ontologyId: string; versionNumber: number; label: string; createdAt: string }
 type OntologyVersionSnapshot = { version: OntologyVersionSummary; model: OntologyModel }
+type VersionChange<T> = { type: 'ADDED' | 'REMOVED' | 'MODIFIED'; before: T | null; after: T | null }
+type OntologyVersionComparison = { fromVersion: OntologyVersionSummary; toVersion: OntologyVersionSummary; classChanges: VersionChange<OntologyClass>[]; propertyChanges: VersionChange<OntologyProperty>[] }
 
 const locale = ref<Locale>('zh-CN')
 const t = (key: string) => messages[locale.value][key] ?? key
@@ -32,6 +34,9 @@ const versionDialog = ref(false)
 const versionLabel = ref('')
 const versions = ref<OntologyVersionSummary[]>([])
 const selectedVersion = ref<OntologyVersionSnapshot | null>(null)
+const compareFromId = ref('')
+const compareToId = ref('')
+const comparison = ref<OntologyVersionComparison | null>(null)
 const draftClass = ref({ label: '', comment: '', localName: '' })
 const draftProperty = ref({ label: '', comment: '', localName: '', kind: 'OBJECT' as 'DATATYPE' | 'OBJECT', domainUri: '', rangeUri: '' })
 
@@ -136,7 +141,7 @@ function removeSelected() {
 }
 async function loadVersions() {
   if (!activeOntologyId.value) return
-  try { versions.value = await request<OntologyVersionSummary[]>('/api/ontologies/' + activeOntologyId.value + '/versions') }
+  try { versions.value = await request<OntologyVersionSummary[]>('/api/ontologies/' + activeOntologyId.value + '/versions'); if (!versions.value.some(v => v.id === compareFromId.value)) compareFromId.value = versions.value[1]?.id ?? versions.value[0]?.id ?? ''; if (!versions.value.some(v => v.id === compareToId.value)) compareToId.value = versions.value[0]?.id ?? '' }
   catch (e) { setError(e instanceof Error ? e.message : t('versionsLoadFailed')) }
 }
 async function openVersionDialog() {
@@ -159,6 +164,21 @@ async function viewVersion(versionId: string) {
   if (!activeOntologyId.value) return
   try { selectedVersion.value = await request<OntologyVersionSnapshot>('/api/ontologies/' + activeOntologyId.value + '/versions/' + versionId) }
   catch (e) { setError(e instanceof Error ? e.message : t('versionLoadFailed')) }
+}
+async function compareVersions() {
+  if (!activeOntologyId.value || !compareFromId.value || !compareToId.value || compareFromId.value === compareToId.value) return
+  try {
+    comparison.value = await request<OntologyVersionComparison>(`/api/ontologies/${activeOntologyId.value}/versions/compare?from=${compareFromId.value}&to=${compareToId.value}`)
+  } catch (e) { setError(e instanceof Error ? e.message : t('compareFailed')) }
+}
+async function restoreVersion(versionId: string) {
+  if (!activeOntologyId.value || !window.confirm(t('restoreConfirm'))) return
+  busy.value = true; errorMessage.value = ''
+  try {
+    model.value = await request<OntologyModel>(`/api/ontologies/${activeOntologyId.value}/versions/${versionId}/restore`, { method: 'POST' })
+    selected.value = null; selectedVersion.value = null; comparison.value = null; apiStatus.value = 'saved'
+  } catch (e) { setError(e instanceof Error ? e.message : t('restoreFailed')) }
+  finally { busy.value = false }
 }
 async function exportVersion(versionId: string) {
   if (!activeOntologyId.value) return
@@ -284,20 +304,43 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <el-button type="primary" :disabled="!versionLabel.trim()" :loading="busy" @click="publishVersion">{{ t('publishVersion') }}</el-button>
       </div>
       <el-alert :title="t('immutableVersionHint')" type="info" :closable="false" show-icon />
+      <div class="version-publish-row">
+        <el-select v-model="compareFromId" :placeholder="t('compareFrom')" style="flex:1"><el-option v-for="v in versions" :key="v.id" :label="'v' + v.versionNumber + ' · ' + v.label" :value="v.id" /></el-select>
+        <el-select v-model="compareToId" :placeholder="t('compareTo')" style="flex:1"><el-option v-for="v in versions" :key="v.id" :label="'v' + v.versionNumber + ' · ' + v.label" :value="v.id" /></el-select>
+        <el-button :disabled="!compareFromId || !compareToId || compareFromId === compareToId" @click="compareVersions">{{ t('compareVersions') }}</el-button>
+      </div>
       <el-table :data="versions" size="small" class="version-table">
         <el-table-column prop="versionNumber" :label="t('versionNumber')" width="90" />
         <el-table-column prop="label" :label="t('versionLabel')" min-width="160" />
         <el-table-column prop="createdAt" :label="t('publishedAt')" min-width="190" />
-        <el-table-column :label="t('actions')" width="170">
+        <el-table-column :label="t('actions')" width="260">
           <template #default="{ row }">
             <el-button link type="primary" @click="viewVersion(row.id)">{{ t('viewSnapshot') }}</el-button>
             <el-button link @click="exportVersion(row.id)">{{ t('exportTurtle') }}</el-button>
+            <el-button link type="warning" @click="restoreVersion(row.id)">{{ t('restoreDraft') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
       <el-card v-if="selectedVersion" shadow="never" class="version-detail">
         <strong>v{{ selectedVersion.version.versionNumber }} · {{ selectedVersion.version.label }}</strong>
         <p>{{ t('snapshotSummary') }}: {{ selectedVersion.model.classes.length }} {{ t('classes') }}, {{ selectedVersion.model.properties.length }} {{ t('properties') }}</p>
+      </el-card>
+      <el-card v-if="comparison" shadow="never" class="version-detail">
+        <strong>{{ t('comparisonTitle') }}: v{{ comparison.fromVersion.versionNumber }} → v{{ comparison.toVersion.versionNumber }}</strong>
+        <p>{{ t('classes') }}: {{ comparison.classChanges.length }} · {{ t('properties') }}: {{ comparison.propertyChanges.length }}</p>
+        <div v-for="item in comparison.classChanges" :key="'c-' + (item.after?.uri || item.before?.uri)" class="diff-item">
+          <el-tag size="small" :type="item.type === 'ADDED' ? 'success' : item.type === 'REMOVED' ? 'danger' : 'warning'">{{ t(item.type.toLowerCase()) }}</el-tag>
+          <strong>{{ item.after?.label || item.before?.label }}</strong>
+          <span v-if="item.type === 'MODIFIED'">{{ item.before?.label }} → {{ item.after?.label }}</span>
+          <small>{{ item.after?.uri || item.before?.uri }}</small>
+        </div>
+        <div v-for="item in comparison.propertyChanges" :key="'p-' + (item.after?.uri || item.before?.uri)" class="diff-item">
+          <el-tag size="small" :type="item.type === 'ADDED' ? 'success' : item.type === 'REMOVED' ? 'danger' : 'warning'">{{ t(item.type.toLowerCase()) }}</el-tag>
+          <strong>{{ item.after?.label || item.before?.label }}</strong>
+          <span v-if="item.type === 'MODIFIED'">{{ item.before?.label }} → {{ item.after?.label }}</span>
+          <small>{{ item.after?.uri || item.before?.uri }}</small>
+        </div>
+        <el-empty v-if="!comparison.classChanges.length && !comparison.propertyChanges.length" :description="t('noDifferences')" />
       </el-card>
       <template #footer><el-button @click="versionDialog = false">{{ t('close') }}</el-button></template>
     </el-dialog>

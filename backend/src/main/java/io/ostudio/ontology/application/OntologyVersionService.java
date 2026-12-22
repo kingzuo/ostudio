@@ -5,8 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.ostudio.ontology.domain.*;
 import io.ostudio.ontology.engine.OntologyEnginePort;
 import io.ostudio.ontology.persistence.*;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,7 +15,8 @@ public class OntologyVersionService {
  private final OntologyVersionRepository versionRepository;
  private final ObjectMapper objectMapper;
  private final OntologyEnginePort engine;
- public OntologyVersionService(OntologyWorkspaceRepository workspaceRepository,OntologyVersionRepository versionRepository,ObjectMapper objectMapper,OntologyEnginePort engine){this.workspaceRepository=workspaceRepository;this.versionRepository=versionRepository;this.objectMapper=objectMapper;this.engine=engine;}
+ private final OntologyService ontologyService;
+ public OntologyVersionService(OntologyWorkspaceRepository workspaceRepository,OntologyVersionRepository versionRepository,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyService ontologyService){this.workspaceRepository=workspaceRepository;this.versionRepository=versionRepository;this.objectMapper=objectMapper;this.engine=engine;this.ontologyService=ontologyService;}
  @Transactional
  public OntologyVersionSnapshot publish(UUID ontologyId,String label){
   var workspace=workspaceRepository.findByIdForUpdate(ontologyId).orElseThrow(()->new OntologyNotFoundException(ontologyId));
@@ -36,13 +36,44 @@ public class OntologyVersionService {
  @Transactional(readOnly=true)
  public OntologyVersionSnapshot get(UUID ontologyId,UUID versionId){
   ensureWorkspace(ontologyId);
-  var entity=versionRepository.findByIdAndOntologyId(versionId,ontologyId).orElseThrow(()->new OntologyVersionNotFoundException(versionId));
-  return toSnapshot(entity);
+  return toSnapshot(findVersion(ontologyId,versionId));
+ }
+ @Transactional(readOnly=true)
+ public OntologyVersionComparison compare(UUID ontologyId,UUID fromId,UUID toId){
+  ensureWorkspace(ontologyId);
+  var from=findVersion(ontologyId,fromId);
+  var to=findVersion(ontologyId,toId);
+  return new OntologyVersionComparison(toSummary(from),toSummary(to),
+      compareItems(readModel(from.getSnapshotJson()).classes(),readModel(to.getSnapshotJson()).classes(),OntologyClass::uri),
+      compareItems(readModel(from.getSnapshotJson()).properties(),readModel(to.getSnapshotJson()).properties(),OntologyProperty::uri));
+ }
+ @Transactional
+ public OntologyModel restore(UUID ontologyId,UUID versionId){
+  workspaceRepository.findByIdForUpdate(ontologyId).orElseThrow(()->new OntologyNotFoundException(ontologyId));
+  OntologyModel snapshot=readModel(findVersion(ontologyId,versionId).getSnapshotJson());
+  return ontologyService.replaceModel(ontologyId,snapshot);
  }
  @Transactional(readOnly=true)
  public String exportTurtle(UUID ontologyId,UUID versionId){
   ensureWorkspace(ontologyId);
-  return versionRepository.findByIdAndOntologyId(versionId,ontologyId).orElseThrow(()->new OntologyVersionNotFoundException(versionId)).getTurtle();
+  return findVersion(ontologyId,versionId).getTurtle();
+ }
+ private OntologyVersionEntity findVersion(UUID ontologyId,UUID versionId){
+  return versionRepository.findByIdAndOntologyId(versionId,ontologyId).orElseThrow(()->new OntologyVersionNotFoundException(versionId));
+ }
+ private <T> List<OntologyVersionComparison.Change<T>> compareItems(List<T> before,List<T> after,java.util.function.Function<T,String> identity){
+  Map<String,T> left=new TreeMap<>(),right=new TreeMap<>();
+  before.forEach(item->left.put(identity.apply(item),item));
+  after.forEach(item->right.put(identity.apply(item),item));
+  Set<String> keys=new TreeSet<>();keys.addAll(left.keySet());keys.addAll(right.keySet());
+  List<OntologyVersionComparison.Change<T>> changes=new ArrayList<>();
+  for(String key:keys){
+   T oldValue=left.get(key),newValue=right.get(key);
+   if(oldValue==null)changes.add(new OntologyVersionComparison.Change<>(OntologyVersionComparison.ChangeType.ADDED,null,newValue));
+   else if(newValue==null)changes.add(new OntologyVersionComparison.Change<>(OntologyVersionComparison.ChangeType.REMOVED,oldValue,null));
+   else if(!oldValue.equals(newValue))changes.add(new OntologyVersionComparison.Change<>(OntologyVersionComparison.ChangeType.MODIFIED,oldValue,newValue));
+  }
+  return List.copyOf(changes);
  }
  private void ensureWorkspace(UUID id){if(!workspaceRepository.existsById(id))throw new OntologyNotFoundException(id);}
  private OntologyVersionSummary toSummary(OntologyVersionEntity e){return new OntologyVersionSummary(e.getId(),e.getOntologyId(),e.getVersionNumber(),e.getLabel(),e.getCreatedAt());}

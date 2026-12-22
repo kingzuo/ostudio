@@ -28,6 +28,8 @@ public class OntologyController {
  @PostMapping(value="/{id}/validate",consumes=MediaType.APPLICATION_JSON_VALUE) public io.ostudio.ontology.engine.ShaclValidationResult validate(@PathVariable UUID id,@Valid @RequestBody ValidateRequest request){return service.validate(id,request.shapesTurtle(),request.dataTurtle());}
  @PostMapping(value="/{id}/versions",consumes=MediaType.APPLICATION_JSON_VALUE) public OntologyVersionSnapshot publishVersion(@PathVariable UUID id,@Valid @RequestBody PublishVersionRequest request){return versionService.publish(id,request.label());}
  @GetMapping("/{id}/versions") public List<OntologyVersionSummary> listVersions(@PathVariable UUID id){return versionService.list(id);}
+ @GetMapping("/{id}/versions/compare") public OntologyVersionComparison compareVersions(@PathVariable UUID id,@RequestParam UUID from,@RequestParam UUID to){return versionService.compare(id,from,to);}
+ @PostMapping("/{id}/versions/{versionId}/restore") public OntologyModel restoreVersion(@PathVariable UUID id,@PathVariable UUID versionId){return versionService.restore(id,versionId);}
  @GetMapping("/{id}/versions/{versionId}") public OntologyVersionSnapshot getVersion(@PathVariable UUID id,@PathVariable UUID versionId){return versionService.get(id,versionId);}
  @GetMapping(value="/{id}/versions/{versionId}/export",produces="text/turtle") public String exportVersion(@PathVariable UUID id,@PathVariable UUID versionId){return versionService.exportTurtle(id,versionId);}
 }

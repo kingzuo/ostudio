@@ -7,15 +7,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.ostudio.ontology.domain.*;
 import io.ostudio.ontology.engine.OntologyEnginePort;
 import io.ostudio.ontology.persistence.*;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 import org.junit.jupiter.api.Test;
 
 class OntologyVersionServiceTest {
  private final OntologyWorkspaceRepository workspaces=mock(OntologyWorkspaceRepository.class);
  private final OntologyVersionRepository versions=mock(OntologyVersionRepository.class);
  private final OntologyEnginePort engine=mock(OntologyEnginePort.class);
- private final OntologyVersionService service=new OntologyVersionService(workspaces,versions,new ObjectMapper(),engine);
+ private final OntologyService ontologyService=mock(OntologyService.class);
+ private final OntologyVersionService service=new OntologyVersionService(workspaces,versions,new ObjectMapper(),engine,ontologyService);
  @Test void publishesImmutableSnapshotWithNextVersionNumber(){
   UUID id=UUID.randomUUID();var workspace=new OntologyWorkspaceEntity(id,"Asset","https://example.org/asset#",null,"{\"classes\":[],\"properties\":[]}");
   when(workspaces.findByIdForUpdate(id)).thenReturn(Optional.of(workspace));
@@ -26,5 +26,27 @@ class OntologyVersionServiceTest {
   assertEquals(1,published.version().versionNumber());assertEquals("Initial release",published.version().label());
   var captor=org.mockito.ArgumentCaptor.forClass(OntologyVersionEntity.class);verify(versions).saveAndFlush(captor.capture());
   assertTrue(captor.getValue().getSnapshotJson().contains("classes"));assertTrue(captor.getValue().getTurtle().contains("Asset"));
+ }
+ @Test void comparesAddedRemovedAndModifiedItemsByUri(){
+  UUID ontologyId=UUID.randomUUID(),fromId=UUID.randomUUID(),toId=UUID.randomUUID();
+  var from=new OntologyVersionEntity(fromId,ontologyId,1,"v1","{\"classes\":[{\"id\":\"1\",\"uri\":\"urn:a\",\"label\":\"A\",\"comment\":\"\",\"superClassUri\":null}],\"properties\":[]}", "old");
+  var to=new OntologyVersionEntity(toId,ontologyId,2,"v2","{\"classes\":[{\"id\":\"1\",\"uri\":\"urn:a\",\"label\":\"A2\",\"comment\":\"\",\"superClassUri\":null},{\"id\":\"2\",\"uri\":\"urn:b\",\"label\":\"B\",\"comment\":\"\",\"superClassUri\":null}],\"properties\":[]}", "new");
+  when(workspaces.existsById(ontologyId)).thenReturn(true);
+  when(versions.findByIdAndOntologyId(fromId,ontologyId)).thenReturn(Optional.of(from));
+  when(versions.findByIdAndOntologyId(toId,ontologyId)).thenReturn(Optional.of(to));
+  var result=service.compare(ontologyId,fromId,toId);
+  assertEquals(2,result.classChanges().size());
+  assertEquals(OntologyVersionComparison.ChangeType.MODIFIED,result.classChanges().get(0).type());
+  assertEquals(OntologyVersionComparison.ChangeType.ADDED,result.classChanges().get(1).type());
+ }
+ @Test void restoresSnapshotIntoDraftWithoutMutatingPublishedVersion(){
+  UUID ontologyId=UUID.randomUUID(),versionId=UUID.randomUUID();
+  var snapshot=new OntologyVersionEntity(versionId,ontologyId,1,"v1","{\"classes\":[],\"properties\":[]}", "frozen");
+  when(workspaces.findByIdForUpdate(ontologyId)).thenReturn(Optional.of(new OntologyWorkspaceEntity(ontologyId,"Asset","urn:asset:",null,"{}")));
+  when(versions.findByIdAndOntologyId(versionId,ontologyId)).thenReturn(Optional.of(snapshot));
+  when(ontologyService.replaceModel(ontologyId,OntologyModel.empty())).thenReturn(OntologyModel.empty());
+  service.restore(ontologyId,versionId);
+  verify(ontologyService).replaceModel(ontologyId,OntologyModel.empty());
+  assertEquals("frozen",snapshot.getTurtle());
  }
 }
