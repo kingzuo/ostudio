@@ -81,14 +81,27 @@ const nodes = computed<Node[]>(() => model.value.classes.map((c, i) => ({
   position: canvasPositions.value[c.id] ?? { x: 90 + (i % 3) * 270, y: 90 + Math.floor(i / 3) * 190 },
   data: { label: c.label, uri: c.uri, selected: selected.value?.type === 'class' && selected.value.id === c.id }
 })))
-const edges = computed<Edge[]>(() => model.value.properties.filter(p => p.kind === 'OBJECT').map(p => ({
-  id: p.id, source: model.value.classes.find(c => c.uri === p.domainUri)?.id ?? '',
-  target: model.value.classes.find(c => c.uri === p.rangeUri)?.id ?? '',
-  label: p.label, type: 'smoothstep', animated: false,
-  style: { stroke: '#6687ad', strokeWidth: 1.8 },
-  labelStyle: { fill: '#53677f', fontSize: '11px', fontWeight: 600 },
-  labelBgStyle: { fill: '#ffffff', fillOpacity: 0.9 }
-})).filter(e => e.source && e.target))
+const edges = computed<Edge[]>(() => {
+  const objectEdges: Edge[] = model.value.properties.filter(p => p.kind === 'OBJECT').map(p => ({
+    id: p.id,
+    source: model.value.classes.find(c => c.uri === p.domainUri)?.id ?? '',
+    target: model.value.classes.find(c => c.uri === p.rangeUri)?.id ?? '',
+    label: p.label, type: 'smoothstep', animated: false,
+    style: { stroke: '#6687ad', strokeWidth: 1.8 },
+    labelStyle: { fill: '#53677f', fontSize: '11px', fontWeight: 600 },
+    labelBgStyle: { fill: '#ffffff', fillOpacity: 0.9 }
+  })).filter(e => e.source && e.target)
+  const hierarchyEdges: Edge[] = model.value.classes.filter(c => c.superClassUri).map(c => ({
+    id: `subclass:${c.id}`,
+    source: model.value.classes.find(parent => parent.uri === c.superClassUri)?.id ?? '',
+    target: c.id,
+    label: 'subClassOf', type: 'smoothstep', animated: false,
+    style: { stroke: '#9a86b8', strokeWidth: 1.6, strokeDasharray: '5 4' },
+    labelStyle: { fill: '#806b9e', fontSize: '10px', fontWeight: 600 },
+    labelBgStyle: { fill: '#f7f4fb', fillOpacity: 0.95 }
+  })).filter(e => e.source && e.target)
+  return [...objectEdges, ...hierarchyEdges]
+})
 
 function localName(uri: string) { return uri.split(/[\/#]/).filter(Boolean).pop() ?? '' }
 function makeUri(name: string) { return namespace.value + name.replace(/[^a-zA-Z0-9_-]/g, '') }
@@ -199,7 +212,63 @@ function addProperty() {
   void saveModel()
 }
 function selectNode(event: NodeMouseEvent) { selected.value = { type: 'class', id: event.node.id } }
-function selectEdge(event: { edge: Edge }) { selected.value = { type: 'property', id: event.edge.id } }
+function selectEdge(event: { edge: Edge }) {
+  if (event.edge.id.startsWith('subclass:')) {
+    selected.value = { type: 'class', id: event.edge.target }
+    return
+  }
+  selected.value = { type: 'property', id: event.edge.id }
+}
+function isSubclassOf(classUri: string, ancestorUri: string): boolean {
+  let current = model.value.classes.find(item => item.uri === classUri)
+  const visited = new Set<string>()
+  while (current?.superClassUri && !visited.has(current.uri)) {
+    if (current.superClassUri === ancestorUri) return true
+    visited.add(current.uri)
+    current = model.value.classes.find(item => item.uri === current?.superClassUri)
+  }
+  return false
+}
+function setSuperClass(uri: string) {
+  if (!selectedClass.value) return
+  if (uri && (uri === selectedClass.value.uri || isSubclassOf(uri, selectedClass.value.uri))) {
+    setError(t('inheritanceCycle'))
+    return
+  }
+  selectedClass.value.superClassUri = uri || null
+}
+function applyHierarchicalLayout() {
+  const classes = model.value.classes
+  if (!classes.length) return
+  const byUri = new Map(classes.map(item => [item.uri, item]))
+  const depthCache = new Map<string, number>()
+  const depthOf = (item: OntologyClass, visiting = new Set<string>()): number => {
+    const cached = depthCache.get(item.uri)
+    if (cached !== undefined) return cached
+    if (visiting.has(item.uri)) return 0
+    visiting.add(item.uri)
+    const parent = item.superClassUri ? byUri.get(item.superClassUri) : undefined
+    const depth = parent ? depthOf(parent, visiting) + 1 : 0
+    visiting.delete(item.uri)
+    depthCache.set(item.uri, depth)
+    return depth
+  }
+  const levels = new Map<number, OntologyClass[]>()
+  for (const item of classes) {
+    const depth = depthOf(item)
+    const level = levels.get(depth) ?? []
+    level.push(item)
+    levels.set(depth, level)
+  }
+  const next: Record<string, CanvasPosition> = {}
+  for (const [depth, items] of levels) {
+    items.forEach((item, index) => {
+      next[item.id] = { x: 90 + depth * 300, y: 80 + index * 180 }
+    })
+  }
+  canvasPositions.value = next
+  saveCanvasLayout()
+}
 function createRelationFromConnection(connection: Connection) {
   if (!['ADMIN', 'MODELER'].includes(currentRole.value)) return
   if (!connection.source || !connection.target) return
@@ -394,7 +463,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <main class="canvas-area">
         <div class="canvas-toolbar">
           <div><strong>{{ ontologyName || t('ontologyCanvas') }}</strong><span>{{ t('canvasHint') }}</span></div>
-          <div class="toolbar-actions"><el-tag effect="plain">{{ model.classes.length }} {{ t('classes') }}</el-tag><el-tag effect="plain">{{ model.properties.length }} {{ t('properties') }}</el-tag></div>
+          <div class="toolbar-actions"><el-button size="small" plain :disabled="!model.classes.length" @click="applyHierarchicalLayout">{{ t('hierarchicalLayout') }}</el-button><el-tag effect="plain">{{ model.classes.length }} {{ t('classes') }}</el-tag><el-tag effect="plain">{{ model.properties.length }} {{ t('properties') }}</el-tag></div>
         </div>
         <div v-if="!activeOntologyId" class="canvas-empty"><div class="empty-glyph">◇</div><strong>{{ t('createOrSelect') }}</strong><p>{{ t('canvasEmpty') }}</p></div>
         <VueFlow v-else :nodes="nodes" :edges="edges" fit-view-on-init class="ontology-flow" @node-click="selectNode" @edge-click="selectEdge" @node-drag-stop="onNodeDragStop" @connect="createRelationFromConnection">
@@ -409,6 +478,11 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
           <el-form label-position="top" size="small" class="inspector-form">
             <el-form-item :label="t('label')"><el-input v-model="selectedClass.label" /></el-form-item>
             <el-form-item label="URI"><el-input v-model="selectedClass.uri" /></el-form-item>
+            <el-form-item :label="t('superClass')">
+              <el-select :model-value="selectedClass.superClassUri ?? ''" class="full-width" clearable :placeholder="t('noSuperClass')" @change="setSuperClass">
+                <el-option v-for="c in model.classes.filter(item => item.id !== selectedClass.id)" :key="c.uri" :label="c.label" :value="c.uri" :disabled="isSubclassOf(c.uri, selectedClass.uri)" />
+              </el-select>
+            </el-form-item>
             <el-form-item :label="t('comment')"><el-input v-model="selectedClass.comment" type="textarea" :rows="3" /></el-form-item>
           </el-form>
           <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" type="primary" class="full-width" :loading="busy" @click="saveModel">{{ t('saveClass') }}</el-button>
