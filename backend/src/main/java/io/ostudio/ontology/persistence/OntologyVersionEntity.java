@@ -8,7 +8,7 @@ import java.util.UUID;
 @Table(name="ontology_version",uniqueConstraints=@UniqueConstraint(name="uk_ontology_version_number",columnNames={"ontology_id","version_number"}))
 public class OntologyVersionEntity {
  @Id private UUID id;
- @Column(name="ontology_id",nullable=false) private UUID ontologyId;
+ @Column(name="ontology_id") private UUID ontologyId;
  @Column(name="version_number",nullable=false) private int versionNumber;
  @Column(nullable=false,length=240) private String label;
  @Column(name="snapshot_json",nullable=false,columnDefinition="text") private String snapshotJson;
