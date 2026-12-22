@@ -46,37 +46,47 @@ jobs:
           key_file="$(mktemp)"
           known_hosts_file="$(mktemp)"
           trap 'rm -f "$key_file" "$known_hosts_file"' EXIT
-          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key_file"
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known_hosts_file"
+          printf '%s\\n' "$SSH_PRIVATE_KEY" > "$key_file"
+          printf '%s\\n' "$SSH_KNOWN_HOSTS" > "$known_hosts_file"
           chmod 600 "$key_file" "$known_hosts_file"
           port="${SSH_PORT:-22}"
-          ssh -i "$key_file" -p "$port" \
-            -o BatchMode=yes \
-            -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$known_hosts_file" \
+          ssh -i "$key_file" -p "$port" \\
+            -o BatchMode=yes \\
+            -o IdentitiesOnly=yes \\
+            -o StrictHostKeyChecking=yes \\
+            -o UserKnownHostsFile="$known_hosts_file" \\
             "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
           APP_DIR=/opt/ostudio
           REPO=https://github.com/kingzuo/ostudio.git
 
-          if ! command -v docker >/dev/null 2>&1; then
-            echo "Docker Engine is not installed on the host." >&2
-            exit 1
-          fi
+          for command in docker git; do
+            if ! command -v "$command" >/dev/null 2>&1; then
+              echo "$command is not installed on the host." >&2
+              exit 1
+            fi
+          done
           docker compose version >/dev/null
+
+          mkdir -p "$APP_DIR"
           if [ ! -d "$APP_DIR/.git" ]; then
-            mkdir -p "$(dirname "$APP_DIR")"
-            git clone "$REPO" "$APP_DIR"
+            unexpected_file="$(find "$APP_DIR" -mindepth 1 -maxdepth 1 ! -name .env -print -quit)"
+            if [ -n "$unexpected_file" ]; then
+              echo "$APP_DIR contains files other than .env; refusing to initialize over them." >&2
+              exit 1
+            fi
+            git -C "$APP_DIR" init
+            git -C "$APP_DIR" remote add origin "$REPO"
           fi
-          cd "$APP_DIR"
-          if [ ! -f .env ]; then
+          if [ ! -f "$APP_DIR/.env" ]; then
             echo "Missing $APP_DIR/.env. Create it from .env.production.example before deploying." >&2
             exit 1
           fi
-          git fetch origin main
-          git checkout main
-          git reset --hard origin/main
+
+          git -C "$APP_DIR" fetch origin main
+          git -C "$APP_DIR" checkout -B main origin/main
+          git -C "$APP_DIR" reset --hard origin/main
+          cd "$APP_DIR"
           docker compose --env-file .env -f docker-compose.prod.yml up -d --build --remove-orphans
 
           for attempt in $(seq 1 30); do
