@@ -18,7 +18,7 @@ type OntologyVersionSnapshot = { version: OntologyVersionSummary; model: Ontolog
 type OntologyDependency = { id: string; sourceOntologyId: string; targetOntologyId: string; targetOntologyName: string; targetNamespace: string; dependencyType: 'IMPORT' | 'EXTEND'; lockedVersionId: string | null; lockedVersionNumber: number | null; namespacePrefix: string | null }
 type OntologyDependencyGraph = { nodes: { id: string; name: string; namespace: string }[]; edges: { sourceOntologyId: string; targetOntologyId: string; dependencyType: 'IMPORT' | 'EXTEND'; lockedVersionId: string | null; lockedVersionNumber: number | null }[] }
 type VersionChange<T> = { type: 'ADDED' | 'REMOVED' | 'MODIFIED'; before: T | null; after: T | null }
-type OntologyVersionComparison = { fromVersion: OntologyVersionSummary; toVersion: OntologyVersionSummary; classChanges: VersionChange<OntologyClass>[]; propertyChanges: VersionChange<OntologyProperty>[] }
+type OntologyVersionComparison = { fromVersion: OntologyVersionSummary; toVersion: OntologyVersionSummary; classChanges: VersionChange<OntologyClass>[]; propertyChanges: VersionChange<OntologyProperty>[]; constraintChanges: VersionChange<OntologyConstraint>[] }
 type ReasonedStatement = { subject: string; predicate: string; object: string; objectType: string; datatype: string | null; language: string | null }
 type ReasoningResult = { assertedStatementCount: number; inferredStatementCount: number; statements: ReasonedStatement[] }
 
@@ -29,7 +29,7 @@ const ontologies = ref<OntologyDefinition[]>([])
 const activeOntologyId = ref('')
 const ontologyName = ref('Manufacturing Ontology')
 const namespace = ref('https://example.org/manufacturing#')
-const model = ref<OntologyModel>({ classes: [], properties: [] })
+const model = ref<OntologyModel>({ classes: [], properties: [], constraints: [] })
 const apiStatus = ref('connecting')
 const authToken = ref(sessionStorage.getItem('ostudio-auth'))
 const currentUser = ref('')
