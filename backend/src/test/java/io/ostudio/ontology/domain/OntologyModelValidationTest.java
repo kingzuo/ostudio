@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class OntologyModelValidationTest {
@@ -74,5 +75,13 @@ class OntologyModelValidationTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> new OntologyModel(List.of(asset), List.of(property)));
+    }
+    @Test
+    void rejectsInversePropertyThatDoesNotExist() {
+        var domain = ontologyClass("a", "A", null);
+        var range = ontologyClass("b", "B", null);
+        var property = new OntologyProperty("p", NS + "p", "p", "", PropertyKind.OBJECT,
+                domain.uri(), range.uri(), Set.of(), NS + "missing");
+        assertThrows(IllegalArgumentException.class, () -> new OntologyModel(List.of(domain, range), List.of(property)));
     }
 }

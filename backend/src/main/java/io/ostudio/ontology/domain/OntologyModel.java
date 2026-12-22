@@ -40,12 +40,20 @@ public record OntologyModel(List<OntologyClass> classes, List<OntologyProperty> 
         }
         validateAcyclicHierarchy(classesByUri);
 
+        Map<String, OntologyProperty> propertiesByUri = new HashMap<>();
+        properties.forEach(property -> propertiesByUri.put(property.uri(), property));
         for (OntologyProperty property : properties) {
             if (!classesByUri.containsKey(property.domainUri())) {
                 throw new IllegalArgumentException("Property domain must reference a class: " + property.domainUri());
             }
             if (property.kind() == PropertyKind.OBJECT && !classesByUri.containsKey(property.rangeUri())) {
                 throw new IllegalArgumentException("Object property range must reference a class: " + property.rangeUri());
+            }
+            if (property.inverseOfUri() != null) {
+                OntologyProperty inverse = propertiesByUri.get(property.inverseOfUri());
+                if (property.uri().equals(property.inverseOfUri()) || inverse == null || inverse.kind() != PropertyKind.OBJECT) {
+                    throw new IllegalArgumentException("Inverse property must reference another object property: " + property.inverseOfUri());
+                }
             }
         }
     }

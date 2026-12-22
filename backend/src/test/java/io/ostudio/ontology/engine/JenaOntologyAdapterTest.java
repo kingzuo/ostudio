@@ -3,6 +3,7 @@ package io.ostudio.ontology.engine;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.ostudio.ontology.domain.*;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -34,5 +35,17 @@ class JenaOntologyAdapterTest {
   var location=new OntologyProperty("location","https://example.org/manufacturing#locatedAt","located at","",PropertyKind.OBJECT,asset.uri(),site.uri());
   var turtle=adapter.exportTurtle(ontology,new OntologyModel(List.of(asset,site),List.of(code,location)));
   assertTrue(turtle.contains("owl:Class"));assertTrue(turtle.contains("owl:DatatypeProperty"));assertTrue(turtle.contains("owl:ObjectProperty"));assertTrue(turtle.contains("assetCode"));assertTrue(turtle.contains("locatedAt"));
+ }
+ @Test void exportsAndImportsObjectPropertyCharacteristicsAndInverse() {
+  var ontology=new OntologyDefinition(UUID.randomUUID(),"Manufacturing","https://example.org/manufacturing#","Manufacturing ontology");
+  var asset=new OntologyClass("asset","https://example.org/manufacturing#Asset","Asset","",null);
+  var site=new OntologyClass("site","https://example.org/manufacturing#Site","Site","",null);
+  var locatedAt=new OntologyProperty("locatedAt","https://example.org/manufacturing#locatedAt","located at","",PropertyKind.OBJECT,asset.uri(),site.uri(),Set.of(PropertyCharacteristic.FUNCTIONAL), "https://example.org/manufacturing#containsAsset");
+  var containsAsset=new OntologyProperty("containsAsset","https://example.org/manufacturing#containsAsset","contains asset","",PropertyKind.OBJECT,site.uri(),asset.uri(),Set.of(PropertyCharacteristic.INVERSE_FUNCTIONAL), "https://example.org/manufacturing#locatedAt");
+  var turtle=adapter.exportTurtle(ontology,new OntologyModel(List.of(asset,site),List.of(locatedAt,containsAsset)));
+  assertTrue(turtle.contains("FunctionalProperty")); assertTrue(turtle.contains("inverseOf"));
+  var imported=adapter.importTurtle(ontology,turtle);
+  assertTrue(imported.properties().stream().anyMatch(p -> p.characteristics().contains(PropertyCharacteristic.FUNCTIONAL)));
+  assertTrue(imported.properties().stream().anyMatch(p -> "https://example.org/manufacturing#containsAsset".equals(p.inverseOfUri())));
  }
 }

@@ -7,7 +7,7 @@ import type { Connection, NodeMouseEvent } from '@vue-flow/core'
 type AuditEvent = { id: string; ontologyId: string; actor: string; eventType: string; details: string; occurredAt: string }
 type OntologyDefinition = { id: string; name: string; namespace: string; description?: string }
 type OntologyClass = { id: string; uri: string; label: string; comment: string; superClassUri: string | null }
-type OntologyProperty = { id: string; uri: string; label: string; comment: string; kind: 'DATATYPE' | 'OBJECT'; domainUri: string; rangeUri: string }
+type OntologyProperty = { id: string; uri: string; label: string; comment: string; kind: 'DATATYPE' | 'OBJECT'; domainUri: string; rangeUri: string; characteristics: string[]; inverseOfUri: string | null }
 type OntologyModel = { classes: OntologyClass[]; properties: OntologyProperty[] }
 type OntologyWorkflowStatus = { ontologyId: string; status: 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'REJECTED'; reviewComment: string | null; submittedAt: string | null; reviewedAt: string | null }
 type OntologyVersionSummary = { id: string; ontologyId: string; versionNumber: number; label: string; createdAt: string }
@@ -205,7 +205,7 @@ function addProperty() {
   if (draftProperty.value.kind === 'OBJECT' && draftProperty.value.domainUri === draftProperty.value.rangeUri) { setError(t('differentDomainRange')); return }
   const uri = makeUri(local)
   if (model.value.properties.some(p => p.uri === uri)) { setError(t('propertyUriExists')); return }
-  const item: OntologyProperty = { id: newId(), uri, label: draftProperty.value.label.trim(), comment: draftProperty.value.comment, kind: draftProperty.value.kind, domainUri: draftProperty.value.domainUri, rangeUri: draftProperty.value.rangeUri }
+  const item: OntologyProperty = { id: newId(), uri, label: draftProperty.value.label.trim(), comment: draftProperty.value.comment, kind: draftProperty.value.kind, domainUri: draftProperty.value.domainUri, rangeUri: draftProperty.value.rangeUri, characteristics: [], inverseOfUri: null }
   model.value.properties.push(item)
   selected.value = { type: 'property', id: item.id }
   dialog.value = null
@@ -293,7 +293,9 @@ function createRelationFromConnection(connection: Connection) {
     comment: '',
     kind: 'OBJECT',
     domainUri: source.uri,
-    rangeUri: target.uri
+    rangeUri: target.uri,
+    characteristics: [],
+    inverseOfUri: null
   }
   model.value.properties.push(relation)
   selected.value = { type: 'property', id: relation.id }
@@ -497,6 +499,16 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
             <el-form-item :label="t('comment')"><el-input v-model="selectedProperty.comment" type="textarea" :rows="2" /></el-form-item>
             <el-form-item :label="t('domainClass')"><el-select v-model="selectedProperty.domainUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select></el-form-item>
             <el-form-item :label="t('range')"><el-select v-if="selectedProperty.kind === 'OBJECT'" v-model="selectedProperty.rangeUri" class="full-width"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select><el-select v-else v-model="selectedProperty.rangeUri" class="full-width"><el-option v-for="d in ['string','integer','decimal','boolean','date','dateTime']" :key="d" :label="'xsd:' + d" :value="'http://www.w3.org/2001/XMLSchema#' + d" /></el-select></el-form-item>
+            <el-form-item :label="t('characteristics')">
+              <el-checkbox-group v-model="selectedProperty.characteristics" class="characteristic-options">
+                <el-checkbox v-for="option in (selectedProperty.kind === 'OBJECT' ? ['FUNCTIONAL','INVERSE_FUNCTIONAL','TRANSITIVE','SYMMETRIC','ASYMMETRIC','REFLEXIVE','IRREFLEXIVE'] : ['FUNCTIONAL'])" :key="option" :value="option">{{ t('characteristic_' + option) }}</el-checkbox>
+              </el-checkbox-group>
+            </el-form-item>
+            <el-form-item v-if="selectedProperty.kind === 'OBJECT'" :label="t('inverseOf')">
+              <el-select v-model="selectedProperty.inverseOfUri" class="full-width" clearable :placeholder="t('noInverse')">
+                <el-option v-for="p in model.properties.filter(item => item.kind === 'OBJECT' && item.id !== selectedProperty.id)" :key="p.uri" :label="p.label" :value="p.uri" />
+              </el-select>
+            </el-form-item>
           </el-form>
           <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" type="primary" class="full-width" :loading="busy" @click="saveModel">{{ t('saveProperty') }}</el-button>
           <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" class="full-width danger-button" @click="removeSelected">{{ t('deleteProperty') }}</el-button>

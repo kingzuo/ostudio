@@ -22,7 +22,10 @@ public class JenaOntologyAdapter implements OntologyEnginePort {
    var root=model.createResource(ontology.namespace()); root.addProperty(RDF.type,OWL.Ontology); root.addProperty(RDFS.label,ontology.name());
    if(ontology.description()!=null&&!ontology.description().isBlank()) root.addProperty(RDFS.comment,ontology.description());
    for(OntologyClass c:uom.classes()){var r=model.createResource(c.uri());r.addProperty(RDF.type,OWL.Class);r.addProperty(RDFS.label,c.label());if(!c.comment().isBlank())r.addProperty(RDFS.comment,c.comment());if(c.superClassUri()!=null)r.addProperty(RDFS.subClassOf,model.createResource(c.superClassUri()));}
-   for(OntologyProperty p:uom.properties()){var r=model.createResource(p.uri());r.addProperty(RDF.type,p.kind()==PropertyKind.OBJECT?OWL.ObjectProperty:OWL.DatatypeProperty);r.addProperty(RDFS.label,p.label());if(!p.comment().isBlank())r.addProperty(RDFS.comment,p.comment());r.addProperty(RDFS.domain,model.createResource(p.domainUri()));r.addProperty(RDFS.range,model.createResource(p.rangeUri()));}
+   for(OntologyProperty p:uom.properties()){var r=model.createResource(p.uri());r.addProperty(RDF.type,p.kind()==PropertyKind.OBJECT?OWL.ObjectProperty:OWL.DatatypeProperty);r.addProperty(RDFS.label,p.label());if(!p.comment().isBlank())r.addProperty(RDFS.comment,p.comment());r.addProperty(RDFS.domain,model.createResource(p.domainUri()));r.addProperty(RDFS.range,model.createResource(p.rangeUri()));
+    for (PropertyCharacteristic characteristic : p.characteristics()) r.addProperty(RDF.type, model.createResource(characteristicUri(characteristic)));
+    if (p.inverseOfUri() != null) r.addProperty(model.createProperty("http://www.w3.org/2002/07/owl#inverseOf"), model.createResource(p.inverseOfUri()));
+   }
    var out=new java.io.StringWriter();model.write(out,"TURTLE");return out.toString();
   } finally {model.close();}
  }
@@ -59,8 +62,27 @@ public class JenaOntologyAdapter implements OntologyEnginePort {
    Statement domain=rdf.getProperty(p,RDFS.domain),range=rdf.getProperty(p,RDFS.range);
    if(!p.isURIResource()||domain==null||range==null||!domain.getObject().isURIResource()||!range.getObject().isURIResource())return;
    String uri=p.getURI();
-   target.add(new OntologyProperty(localId(uri),uri,literal(rdf,p,RDFS.label,localId(uri)),literal(rdf,p,RDFS.comment,""),kind,domain.getResource().getURI(),range.getResource().getURI()));
+   Set<PropertyCharacteristic> characteristics = new LinkedHashSet<>();
+   for (PropertyCharacteristic characteristic : PropertyCharacteristic.values()) {
+    if (kind == PropertyKind.DATATYPE && characteristic != PropertyCharacteristic.FUNCTIONAL) continue;
+    if (rdf.contains(p, RDF.type, rdf.createResource(characteristicUri(characteristic)))) characteristics.add(characteristic);
+   }
+   Statement inverse = rdf.getProperty(p, rdf.createProperty("http://www.w3.org/2002/07/owl#inverseOf"));
+   String inverseUri = inverse != null && inverse.getObject().isURIResource() ? inverse.getResource().getURI() : null;
+   target.add(new OntologyProperty(localId(uri),uri,literal(rdf,p,RDFS.label,localId(uri)),literal(rdf,p,RDFS.comment,""),kind,domain.getResource().getURI(),range.getResource().getURI(),characteristics,inverseUri));
   });
+ }
+ private String characteristicUri(PropertyCharacteristic characteristic) {
+  String local = switch (characteristic) {
+   case FUNCTIONAL -> "FunctionalProperty";
+   case INVERSE_FUNCTIONAL -> "InverseFunctionalProperty";
+   case TRANSITIVE -> "TransitiveProperty";
+   case SYMMETRIC -> "SymmetricProperty";
+   case ASYMMETRIC -> "AsymmetricProperty";
+   case REFLEXIVE -> "ReflexiveProperty";
+   case IRREFLEXIVE -> "IrreflexiveProperty";
+  };
+  return "http://www.w3.org/2002/07/owl#" + local;
  }
  private String literal(Model m,Resource s,org.apache.jena.rdf.model.Property p,String fallback){Statement st=m.getProperty(s,p);return st!=null&&st.getObject().isLiteral()?st.getString():fallback;}
  private String localId(String uri){String id=uri.replaceAll(".*[/#:]", "").replaceAll("[^A-Za-z0-9_-]", "_");return id.isBlank()?UUID.randomUUID().toString():id;}

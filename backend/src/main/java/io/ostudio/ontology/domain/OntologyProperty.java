@@ -1,6 +1,29 @@
 package io.ostudio.ontology.domain;
 
-public record OntologyProperty(String id,String uri,String label,String comment,PropertyKind kind,String domainUri,String rangeUri) {
- public OntologyProperty { if(id==null||id.isBlank()) throw new IllegalArgumentException("id is required"); requireUri(uri,"uri"); if(label==null||label.isBlank()) throw new IllegalArgumentException("label is required"); if(kind==null) throw new IllegalArgumentException("kind is required"); requireUri(domainUri,"domainUri"); requireUri(rangeUri,"rangeUri"); comment=comment==null?"":comment; }
- private static void requireUri(String value,String field){ try { if(value==null||!java.net.URI.create(value).isAbsolute()) throw new IllegalArgumentException(); } catch(Exception e){ throw new IllegalArgumentException(field+" must be an absolute URI",e); } }
+import java.util.Set;
+
+public record OntologyProperty(String id, String uri, String label, String comment, PropertyKind kind,
+        String domainUri, String rangeUri, Set<PropertyCharacteristic> characteristics, String inverseOfUri) {
+    public OntologyProperty {
+        if (id == null || id.isBlank()) throw new IllegalArgumentException("id is required");
+        requireUri(uri, "uri");
+        if (label == null || label.isBlank()) throw new IllegalArgumentException("label is required");
+        if (kind == null) throw new IllegalArgumentException("kind is required");
+        requireUri(domainUri, "domainUri");
+        requireUri(rangeUri, "rangeUri");
+        comment = comment == null ? "" : comment;
+        characteristics = characteristics == null ? Set.of() : Set.copyOf(characteristics);
+        if (kind == PropertyKind.DATATYPE && characteristics.stream().anyMatch(c -> c != PropertyCharacteristic.FUNCTIONAL))
+            throw new IllegalArgumentException("Only FUNCTIONAL is supported for datatype properties");
+        if (inverseOfUri != null && kind != PropertyKind.OBJECT)
+            throw new IllegalArgumentException("Only object properties can define inverse properties");
+        if (inverseOfUri != null) requireUri(inverseOfUri, "inverseOfUri");
+    }
+    public OntologyProperty(String id, String uri, String label, String comment, PropertyKind kind, String domainUri, String rangeUri) {
+        this(id, uri, label, comment, kind, domainUri, rangeUri, Set.of(), null);
+    }
+    private static void requireUri(String value, String field) {
+        try { if (value == null || !java.net.URI.create(value).isAbsolute()) throw new IllegalArgumentException(); }
+        catch (Exception e) { throw new IllegalArgumentException(field + " must be an absolute URI", e); }
+    }
 }
