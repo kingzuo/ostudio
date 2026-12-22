@@ -1,0 +1,93 @@
+name: Deploy production
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ostudio-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Automatic deployment is opt-in. Set the repository variable DEPLOY_ENABLED=true.
+    # workflow_dispatch can also be used for an intentional deployment.
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate deployment secrets
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required repository secret: $name"
+              exit 1
+            fi
+          done
+
+      - name: Deploy main to production host
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+        run: |
+          set -eu
+          key_file="$(mktemp)"
+          known_hosts_file="$(mktemp)"
+          trap 'rm -f "$key_file" "$known_hosts_file"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key_file"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known_hosts_file"
+          chmod 600 "$key_file" "$known_hosts_file"
+          port="${SSH_PORT:-22}"
+          ssh -i "$key_file" -p "$port" \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$known_hosts_file" \
+            "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          APP_DIR=/opt/ostudio
+          REPO=https://github.com/kingzuo/ostudio.git
+
+          if ! command -v docker >/dev/null 2>&1; then
+            echo "Docker Engine is not installed on the host." >&2
+            exit 1
+          fi
+          docker compose version >/dev/null
+          if [ ! -d "$APP_DIR/.git" ]; then
+            mkdir -p "$(dirname "$APP_DIR")"
+            git clone "$REPO" "$APP_DIR"
+          fi
+          cd "$APP_DIR"
+          if [ ! -f .env ]; then
+            echo "Missing $APP_DIR/.env. Create it from .env.production.example before deploying." >&2
+            exit 1
+          fi
+          git fetch origin main
+          git checkout main
+          git reset --hard origin/main
+          docker compose --env-file .env -f docker-compose.prod.yml up -d --build --remove-orphans
+
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1/api/health >/dev/null; then
+              echo "OStudio deployment is healthy."
+              docker compose --env-file .env -f docker-compose.prod.yml ps
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "OStudio health check did not become ready." >&2
+          docker compose --env-file .env -f docker-compose.prod.yml logs --tail=200
+          exit 1
+          REMOTE
