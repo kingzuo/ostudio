@@ -47,13 +47,27 @@ This mapping is intentionally an interoperable annotation layer. It does not cla
 
 ## 4. Constraints and rules
 
-Constraints and business rules are not introduced as generic OWL class/property fields in this increment.
+Constraints are first-class UOM elements represented by `OntologyConstraint`. They are stored in the canonical model JSON, included in immutable version snapshots, compared during version diff, and restored with the rest of the model.
+
+A Constraint V1 definition contains:
+
+- `id` and `uri`: OStudio identity and global semantic identity.
+- `label` and `definition`: human-readable name and business meaning.
+- `targetClassUri` and `targetPropertyUri`: the class/property pair the constraint applies to.
+- `kind`: one of REQUIRED, MIN_COUNT, MAX_COUNT, DATATYPE, CLASS, PATTERN, MIN_LENGTH, MAX_LENGTH, MIN_INCLUSIVE or MAX_INCLUSIVE.
+- `severity`: INFO, WARNING or VIOLATION.
+- `parameters`: portable string-valued operator parameters.
+- `message` and `examples`: violation explanation and illustrative examples.
+
+Constraint V1 intentionally targets a property on its declared domain class. Class-level logical constraints, cross-property expressions, SPARQL constraints and business action rules are outside this increment.
+
+The Jena adapter projects UOM constraints into SHACL NodeShapes and PropertyShapes. It does not make SHACL the canonical model: UOM remains authoritative. The generated shapes can be exported at `GET /api/ontologies/{id}/constraints/shapes` and used directly by the managed validation endpoint `POST /api/ontologies/{id}/validate-uom` with a `dataTurtle` payload.
 
 - OWL/RDFS describe concepts, classification and semantic relationships.
 - SHACL describes graph/data-shape constraints such as required values, cardinality and datatype.
 - Business rules describe conditional business behavior and should be modeled separately (for example, a future Rule Model or DSL).
 
-The next UOM increment will define a first-class constraint contract and its SHACL mapping. Rule execution remains a later Runtime capability.
+The existing free-form SHACL validation endpoint remains available for advanced users. Generated SHACL is a projection of the managed UOM constraint definitions, not a replacement for the canonical model.
 
 ## 5. Compatibility
 

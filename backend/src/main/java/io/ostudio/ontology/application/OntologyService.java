@@ -8,6 +8,7 @@ import io.ostudio.ontology.engine.OntologyEnginePort;
 import io.ostudio.ontology.engine.OntologyGraphStorePort;
 import io.ostudio.ontology.engine.OntologyValidationPort;
 import io.ostudio.ontology.engine.ShaclValidationResult;
+import io.ostudio.ontology.engine.UomConstraintShaclAdapter;
 import io.ostudio.ontology.persistence.OntologyWorkspaceEntity;
 import io.ostudio.ontology.persistence.OntologyWorkspaceRepository;
 import java.util.List;
@@ -27,11 +28,12 @@ public class OntologyService {
  private final ObjectMapper objectMapper;
  private final OntologyEnginePort engine;
  private final OntologyValidationPort validator;
+ private final UomConstraintShaclAdapter constraintAdapter;
  private final OntologyGraphStorePort graphStore;
  private final AuditService audit;
 
- public OntologyService(OntologyWorkspaceRepository repository,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyValidationPort validator,OntologyGraphStorePort graphStore,AuditService audit){
-  this.repository=repository;this.objectMapper=objectMapper;this.engine=engine;this.validator=validator;this.graphStore=graphStore;this.audit=audit;
+ public OntologyService(OntologyWorkspaceRepository repository,ObjectMapper objectMapper,OntologyEnginePort engine,OntologyValidationPort validator,OntologyGraphStorePort graphStore,AuditService audit,UomConstraintShaclAdapter constraintAdapter){
+  this.repository=repository;this.objectMapper=objectMapper;this.engine=engine;this.validator=validator;this.graphStore=graphStore;this.audit=audit;this.constraintAdapter=constraintAdapter;
  }
  @Transactional
  public OntologyDefinition create(String name,String namespace,String description){
@@ -52,8 +54,27 @@ public class OntologyService {
   try {String persisted=graphStore.readGraph(id);return persisted==null?turtle:persisted;}catch(RuntimeException ex){log.warn("Could not read TDB2 graph for ontology {}; returning generated RDF",id,ex);return turtle;}
  }
  @Transactional
- public OntologyModel importTurtle(UUID id,String turtle){var workspace=find(id);var model=engine.importTurtle(toDefinition(workspace),turtle);workspace.updateModelJson(writeModel(model));var saved=repository.saveAndFlush(workspace);syncSemanticGraph(saved,model);audit.record(id,"IMPORT","{}");return model;}
+ public OntologyModel importTurtle(UUID id,String turtle){
+  var workspace=find(id);
+  var imported=engine.importTurtle(toDefinition(workspace),turtle);
+  var existing=readModel(workspace);
+  var validConstraints=existing.constraints().stream().filter(constraint ->
+      imported.classes().stream().anyMatch(item -> item.uri().equals(constraint.targetClassUri()))
+      && imported.properties().stream().anyMatch(item -> item.uri().equals(constraint.targetPropertyUri())
+          && item.domainUri().equals(constraint.targetClassUri()))).toList();
+  var model=new OntologyModel(imported.classes(),imported.properties(),validConstraints);
+  workspace.updateModelJson(writeModel(model));
+  var saved=repository.saveAndFlush(workspace);
+  syncSemanticGraph(saved,model);
+  audit.record(id,"IMPORT","{}");
+  return model;
+ }
  public ShaclValidationResult validate(UUID id,String shapesTurtle,String dataTurtle){find(id);return validator.validate(shapesTurtle,dataTurtle);}
+ public String exportConstraintShapes(UUID id){return constraintAdapter.toShapesTurtle(readModel(find(id)));}
+ public ShaclValidationResult validateUomConstraints(UUID id,String dataTurtle){
+  OntologyModel model=readModel(find(id));
+  return validator.validate(constraintAdapter.toShapesTurtle(model),dataTurtle);
+ }
 
  /** Rebuilds TDB2 projections from the PostgreSQL source of truth after application startup. */
  @EventListener(ApplicationReadyEvent.class)

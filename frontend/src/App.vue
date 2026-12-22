@@ -9,14 +9,16 @@ type AuditEvent = { id: string; ontologyId: string; actor: string; eventType: st
 type OntologyDefinition = { id: string; name: string; namespace: string; description?: string }
 type OntologyClass = { id: string; uri: string; label: string; comment: string; superClassUri: string | null; definition: string; synonyms: string[]; scope: string; examples: string[] }
 type OntologyProperty = { id: string; uri: string; label: string; comment: string; kind: 'DATATYPE' | 'OBJECT'; domainUri: string; rangeUri: string; characteristics: string[]; inverseOfUri: string | null; definition: string; synonyms: string[]; scope: string; examples: string[] }
-type OntologyModel = { classes: OntologyClass[]; properties: OntologyProperty[] }
+type ConstraintKind = 'REQUIRED' | 'MIN_COUNT' | 'MAX_COUNT' | 'DATATYPE' | 'CLASS' | 'PATTERN' | 'MIN_LENGTH' | 'MAX_LENGTH' | 'MIN_INCLUSIVE' | 'MAX_INCLUSIVE'
+type OntologyConstraint = { id: string; uri: string; label: string; definition: string; targetClassUri: string; targetPropertyUri: string; kind: ConstraintKind; severity: 'INFO' | 'WARNING' | 'VIOLATION'; parameters: Record<string, string>; message: string; examples: string[] }
+type OntologyModel = { classes: OntologyClass[]; properties: OntologyProperty[]; constraints: OntologyConstraint[] }
 type OntologyWorkflowStatus = { ontologyId: string; status: 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'REJECTED'; reviewComment: string | null; submittedAt: string | null; reviewedAt: string | null }
 type OntologyVersionSummary = { id: string; ontologyId: string; versionNumber: number; label: string; createdAt: string }
 type OntologyVersionSnapshot = { version: OntologyVersionSummary; model: OntologyModel; dependencyManifestJson?: string }
 type OntologyDependency = { id: string; sourceOntologyId: string; targetOntologyId: string; targetOntologyName: string; targetNamespace: string; dependencyType: 'IMPORT' | 'EXTEND'; lockedVersionId: string | null; lockedVersionNumber: number | null; namespacePrefix: string | null }
 type OntologyDependencyGraph = { nodes: { id: string; name: string; namespace: string }[]; edges: { sourceOntologyId: string; targetOntologyId: string; dependencyType: 'IMPORT' | 'EXTEND'; lockedVersionId: string | null; lockedVersionNumber: number | null }[] }
 type VersionChange<T> = { type: 'ADDED' | 'REMOVED' | 'MODIFIED'; before: T | null; after: T | null }
-type OntologyVersionComparison = { fromVersion: OntologyVersionSummary; toVersion: OntologyVersionSummary; classChanges: VersionChange<OntologyClass>[]; propertyChanges: VersionChange<OntologyProperty>[] }
+type OntologyVersionComparison = { fromVersion: OntologyVersionSummary; toVersion: OntologyVersionSummary; classChanges: VersionChange<OntologyClass>[]; propertyChanges: VersionChange<OntologyProperty>[]; constraintChanges: VersionChange<OntologyConstraint>[] }
 type ReasonedStatement = { subject: string; predicate: string; object: string; objectType: string; datatype: string | null; language: string | null }
 type ReasoningResult = { assertedStatementCount: number; inferredStatementCount: number; statements: ReasonedStatement[] }
 
@@ -27,7 +29,7 @@ const ontologies = ref<OntologyDefinition[]>([])
 const activeOntologyId = ref('')
 const ontologyName = ref('Manufacturing Ontology')
 const namespace = ref('https://example.org/manufacturing#')
-const model = ref<OntologyModel>({ classes: [], properties: [] })
+const model = ref<OntologyModel>({ classes: [], properties: [], constraints: [] })
 const apiStatus = ref('connecting')
 const authToken = ref(sessionStorage.getItem('ostudio-auth'))
 const currentUser = ref('')
@@ -42,6 +44,8 @@ const errorMessage = ref('')
 const selected = ref<{ type: 'class' | 'property'; id: string } | null>(null)
 const dialog = ref<'class' | 'property' | null>(null)
 const validationDialog = ref(false)
+const constraintDialog = ref(false)
+const draftConstraint = ref({ label: '', localName: '', kind: 'REQUIRED' as ConstraintKind, severity: 'VIOLATION' as 'INFO' | 'WARNING' | 'VIOLATION', parameter: '', message: '' })
 const shapesTurtle = ref('')
 const dataTurtle = ref('')
 const validationResult = ref<{ conforms: boolean; reportTurtle: string } | null>(null)
@@ -80,6 +84,15 @@ const superClassCandidates = computed(() => model.value.classes.filter(c => c.id
 const inversePropertyCandidates = computed(() => selectedProperty.value
   ? model.value.properties.filter(item => item.kind === 'OBJECT' && item.id !== selectedProperty.value?.id)
   : [])
+const selectedPropertyConstraints = computed(() => selectedProperty.value
+  ? model.value.constraints.filter(item => item.targetPropertyUri === selectedProperty.value?.uri)
+  : [])
+const availableConstraintKinds = computed<ConstraintKind[]>(() => {
+  const common: ConstraintKind[] = ['REQUIRED', 'MIN_COUNT', 'MAX_COUNT', 'PATTERN', 'MIN_LENGTH', 'MAX_LENGTH', 'MIN_INCLUSIVE', 'MAX_INCLUSIVE']
+  if (selectedProperty.value?.kind === 'OBJECT') common.push('CLASS')
+  if (selectedProperty.value?.kind === 'DATATYPE') common.push('DATATYPE')
+  return common
+})
 type CanvasPosition = { x: number; y: number }
 const canvasPositions = ref<Record<string, CanvasPosition>>({})
 const canvasStorageKey = (ontologyId: string) => `ostudio-canvas-layout:${ontologyId}`
@@ -200,6 +213,12 @@ async function openOntology(id: string) {
 }
 async function saveModel(): Promise<boolean> {
   if (!activeOntologyId.value) return false
+  model.value.constraints = model.value.constraints
+    .filter(constraint => model.value.properties.some(property => property.uri === constraint.targetPropertyUri))
+    .map(constraint => {
+      const property = model.value.properties.find(item => item.uri === constraint.targetPropertyUri)!
+      return { ...constraint, targetClassUri: property.domainUri }
+    })
   busy.value = true; errorMessage.value = ''
   try {
     model.value = await request<OntologyModel>(`/api/ontologies/${activeOntologyId.value}/model`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(model.value) })
@@ -214,6 +233,30 @@ function updateSelectedClassSynonyms(value: string | number) { if (selectedClass
 function updateSelectedClassExamples(value: string | number) { if (selectedClass.value) selectedClass.value.examples = parseList(value) }
 function updateSelectedPropertySynonyms(value: string | number) { if (selectedProperty.value) selectedProperty.value.synonyms = parseList(value) }
 function updateSelectedPropertyExamples(value: string | number) { if (selectedProperty.value) selectedProperty.value.examples = parseList(value) }
+function openConstraintDialog() {
+  if (!selectedProperty.value) return
+  draftConstraint.value = { label: '', localName: '', kind: 'REQUIRED', severity: 'VIOLATION', parameter: '', message: '' }
+  constraintDialog.value = true
+}
+async function addConstraint() {
+  const property = selectedProperty.value
+  const local = draftConstraint.value.localName.trim() || draftConstraint.value.label.trim().replace(/\s+/g, '')
+  if (!property || !draftConstraint.value.label.trim() || !local) return
+  const uri = makeUri(local)
+  if (model.value.constraints.some(item => item.uri === uri)) { setError(t('constraintUriExists')); return }
+  const kind = draftConstraint.value.kind
+  const parameterKey = kind === 'DATATYPE' ? 'datatypeUri' : kind === 'CLASS' ? 'classUri' : kind === 'PATTERN' ? 'pattern' : 'value'
+  const parameters: Record<string, string> = kind === 'REQUIRED' ? {} : { [parameterKey]: draftConstraint.value.parameter.trim() }
+  const item: OntologyConstraint = { id: newId(), uri, label: draftConstraint.value.label.trim(), definition: '', targetClassUri: property.domainUri, targetPropertyUri: property.uri, kind, severity: draftConstraint.value.severity, parameters, message: draftConstraint.value.message.trim(), examples: [] }
+  model.value.constraints.push(item)
+  if (await saveModel()) constraintDialog.value = false
+  else model.value.constraints = model.value.constraints.filter(value => value.id !== item.id)
+}
+async function removeConstraint(id: string) {
+  const previous = model.value.constraints
+  model.value.constraints = previous.filter(item => item.id !== id)
+  if (!await saveModel()) model.value.constraints = previous
+}
 function openClassDialog() { draftClass.value = { label: '', comment: '', localName: '' }; dialog.value = 'class' }
 function addClass() {
   const local = draftClass.value.localName.trim() || draftClass.value.label.trim().replace(/\s+/g, '')
@@ -543,6 +586,13 @@ async function validateData() {
   catch (e) { setError(e instanceof Error ? e.message : t('validationFailed')) }
   finally { busy.value = false }
 }
+async function validateManagedConstraints() {
+  if (!activeOntologyId.value || !dataTurtle.value.trim()) return
+  busy.value = true; errorMessage.value = ''; validationResult.value = null
+  try { validationResult.value = await request<{ conforms: boolean; reportTurtle: string }>(`/api/ontologies/${activeOntologyId.value}/validate-uom`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dataTurtle: dataTurtle.value }) }) }
+  catch (e) { setError(e instanceof Error ? e.message : t('validationFailed')) }
+  finally { busy.value = false }
+}
 function chooseImport() { (document.getElementById('turtle-import') as HTMLInputElement | null)?.click() }
 async function importTurtle(event: Event) {
  const input=event.target as HTMLInputElement; const file=input.files?.[0]; if(!file||!activeOntologyId.value)return;
@@ -667,6 +717,14 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
               </el-select>
             </el-form-item>
           </el-form>
+          <div class="constraint-editor">
+            <div class="constraint-heading"><strong>{{ t('constraints') }}</strong><el-button v-if="['ADMIN','MODELER'].includes(currentRole)" size="small" @click="openConstraintDialog">{{ t('addConstraint') }}</el-button></div>
+            <div v-for="item in selectedPropertyConstraints" :key="item.id" class="constraint-row">
+              <div><strong>{{ item.label }}</strong><small>{{ item.kind }} · {{ item.severity }}</small></div>
+              <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" text type="danger" size="small" @click="removeConstraint(item.id)">{{ t('remove') }}</el-button>
+            </div>
+            <el-empty v-if="!selectedPropertyConstraints.length" :description="t('noConstraints')" :image-size="42" />
+          </div>
           <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" type="primary" class="full-width" :loading="busy" @click="saveModel">{{ t('saveProperty') }}</el-button>
           <el-button v-if="['ADMIN','MODELER'].includes(currentRole)" class="full-width danger-button" @click="removeSelected">{{ t('deleteProperty') }}</el-button>
         </template>
@@ -712,10 +770,17 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <el-card v-if="comparison" shadow="never" class="version-detail">
         <strong>{{ t('comparisonTitle') }}: v{{ comparison.fromVersion.versionNumber }} → v{{ comparison.toVersion.versionNumber }}</strong>
         <p>{{ t('classes') }}: {{ comparison.classChanges.length }} · {{ t('properties') }}: {{ comparison.propertyChanges.length }}</p>
+        <p>{{ t('constraints') }}: {{ comparison.constraintChanges.length }}</p>
         <div v-for="item in comparison.classChanges" :key="'c-' + (item.after?.uri || item.before?.uri)" class="diff-item">
           <el-tag size="small" :type="item.type === 'ADDED' ? 'success' : item.type === 'REMOVED' ? 'danger' : 'warning'">{{ t(item.type.toLowerCase()) }}</el-tag>
           <strong>{{ item.after?.label || item.before?.label }}</strong>
           <span v-if="item.type === 'MODIFIED'">{{ item.before?.label }} → {{ item.after?.label }}</span>
+          <small>{{ item.after?.uri || item.before?.uri }}</small>
+        </div>
+        <div v-for="item in comparison.constraintChanges" :key="'constraint-' + (item.after?.uri || item.before?.uri)" class="diff-item">
+          <el-tag size="small" :type="item.type === 'ADDED' ? 'success' : item.type === 'REMOVED' ? 'danger' : 'warning'">{{ t(item.type.toLowerCase()) }}</el-tag>
+          <strong>{{ item.after?.label || item.before?.label }}</strong>
+          <span v-if="item.type === 'MODIFIED'">{{ item.before?.kind }} → {{ item.after?.kind }}</span>
           <small>{{ item.after?.uri || item.before?.uri }}</small>
         </div>
         <div v-for="item in comparison.propertyChanges" :key="'p-' + (item.after?.uri || item.before?.uri)" class="diff-item">
@@ -724,7 +789,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
           <span v-if="item.type === 'MODIFIED'">{{ item.before?.label }} → {{ item.after?.label }}</span>
           <small>{{ item.after?.uri || item.before?.uri }}</small>
         </div>
-        <el-empty v-if="!comparison.classChanges.length && !comparison.propertyChanges.length" :description="t('noDifferences')" />
+        <el-empty v-if="!comparison.classChanges.length && !comparison.propertyChanges.length && !comparison.constraintChanges.length" :description="t('noDifferences')" />
       </el-card>
       <template #footer><el-button @click="versionDialog = false">{{ t('close') }}</el-button></template>
     </el-dialog>
@@ -785,6 +850,27 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <el-empty v-if="reasoningResult && !reasoningResult.inferredStatementCount" :description="t('noInferredFacts')" />
       <template #footer><el-button @click="reasoningDialog = false">{{ t('close') }}</el-button><el-button type="primary" :disabled="!reasoningDataTurtle.trim()" :loading="busy" @click="runRdfsReasoning">{{ t('runReasoning') }}</el-button></template>
     </el-dialog>
+    <el-dialog v-model="constraintDialog" :title="t('addConstraint')" width="560px">
+      <el-form label-position="top">
+        <el-form-item :label="t('label')"><el-input v-model="draftConstraint.label" /></el-form-item>
+        <el-form-item :label="t('uriLocalName')"><el-input v-model="draftConstraint.localName" /></el-form-item>
+        <el-form-item :label="t('constraintKind')">
+          <el-select v-model="draftConstraint.kind" class="full-width">
+            <el-option v-for="kind in availableConstraintKinds" :key="kind" :label="kind" :value="kind" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="draftConstraint.kind !== 'REQUIRED'" :label="t('constraintParameter')">
+          <el-input v-model="draftConstraint.parameter" :placeholder="draftConstraint.kind === 'PATTERN' ? '^[A-Z]+$' : draftConstraint.kind === 'DATATYPE' || draftConstraint.kind === 'CLASS' ? 'https://...' : '1'" />
+        </el-form-item>
+        <el-form-item :label="t('severity')">
+          <el-select v-model="draftConstraint.severity" class="full-width">
+            <el-option label="INFO" value="INFO" /><el-option label="WARNING" value="WARNING" /><el-option label="VIOLATION" value="VIOLATION" />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('validationMessage')"><el-input v-model="draftConstraint.message" type="textarea" :rows="2" /></el-form-item>
+      </el-form>
+      <template #footer><el-button @click="constraintDialog = false">{{ t('cancel') }}</el-button><el-button type="primary" :loading="busy" @click="addConstraint">{{ t('create') }}</el-button></template>
+    </el-dialog>
     <el-dialog v-model="validationDialog" :title="t('validateData')" width="760px">
       <el-form label-position="top">
         <el-form-item :label="t('shaclShapes')"><el-input v-model="shapesTurtle" type="textarea" :rows="7" :placeholder="t('shaclShapesHint')" /></el-form-item>
@@ -792,7 +878,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       </el-form>
       <el-alert v-if="validationResult" :title="validationResult.conforms ? t('validationPassed') : t('validationFailed')" :type="validationResult.conforms ? 'success' : 'error'" show-icon :closable="false" />
       <pre v-if="validationResult" class="validation-report">{{ validationResult.reportTurtle }}</pre>
-      <template #footer><el-button @click="validationDialog = false">{{ t('cancel') }}</el-button><el-button type="primary" :loading="busy" :disabled="!shapesTurtle.trim() || !dataTurtle.trim()" @click="validateData">{{ t('runValidation') }}</el-button></template>
+      <template #footer><el-button @click="validationDialog = false">{{ t('cancel') }}</el-button><el-button :loading="busy" :disabled="!dataTurtle.trim()" @click="validateManagedConstraints">{{ t('validateManagedConstraints') }}</el-button><el-button type="primary" :loading="busy" :disabled="!shapesTurtle.trim() || !dataTurtle.trim()" @click="validateData">{{ t('runValidation') }}</el-button></template>
     </el-dialog>
     <el-dialog v-model="adminDialog" :title="t('userManagement')" width="820px">
       <el-form :inline="true" class="admin-create-form" @submit.prevent="createAdminUser">
