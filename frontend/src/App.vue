@@ -76,7 +76,7 @@ const selectedVersion = ref<OntologyVersionSnapshot | null>(null)
 const compareFromId = ref('')
 const compareToId = ref('')
 const comparison = ref<OntologyVersionComparison | null>(null)
-const draftClass = ref({ label: '', comment: '', localName: '' })
+const draftClass = ref({ label: '', comment: '', localName: '', superClassUri: '' })
 const draftProperty = ref({ label: '', comment: '', localName: '', kind: 'OBJECT' as 'DATATYPE' | 'OBJECT', domainUri: '', rangeUri: '' })
 
 const selectedClass = computed(() => selected.value?.type === 'class' ? model.value.classes.find(c => c.id === selected.value?.id) ?? null : null)
@@ -295,7 +295,7 @@ async function removeConstraint(id: string) {
   model.value.constraints = previous.filter(item => item.id !== id)
   if (!await saveModel()) model.value.constraints = previous
 }
-function openClassDialog() { draftClass.value = { label: '', comment: '', localName: '' }; dialog.value = 'class'; dialogVisible.value = true }
+function openClassDialog() { draftClass.value = { label: '', comment: '', localName: '', superClassUri: '' }; dialog.value = 'class'; dialogVisible.value = true }
 async function addClass() {
   const label = draftClass.value.label.trim()
   const local = draftClass.value.localName.trim() || label.replace(/\s+/g, '')
@@ -304,7 +304,7 @@ async function addClass() {
   if (model.value.classes.some(c => c.uri === uri)) { setError(t('classUriExists')); return }
   const previousClasses = model.value.classes
   const previousSelected = selected.value
-  const item: OntologyClass = { id: newId(), uri, label, comment: draftClass.value.comment, superClassUri: null, definition: '', synonyms: [], scope: '', examples: [] }
+  const item: OntologyClass = { id: newId(), uri, label, comment: draftClass.value.comment, superClassUri: draftClass.value.superClassUri || null, definition: '', synonyms: [], scope: '', examples: [] }
   model.value = { ...model.value, classes: [...previousClasses, item] }
   selected.value = { type: 'class', id: item.id }
   if (await saveModel()) {
@@ -1011,6 +1011,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <el-form v-if="dialog === 'class'" label-position="top">
         <el-form-item :label="t('classLabel')" required><el-input v-model="draftClass.label" :placeholder="t('equipmentExample')" /></el-form-item>
         <el-form-item :label="t('uriLocalName')"><el-input v-model="draftClass.localName" :placeholder="t('equipmentOptional')" /></el-form-item>
+        <el-form-item :label="t('superClass')"><el-select v-model="draftClass.superClassUri" class="full-width" clearable :placeholder="t('noSuperClass')"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select></el-form-item>
         <el-form-item :label="t('comment')"><el-input v-model="draftClass.comment" type="textarea" /></el-form-item>
       </el-form>
       <el-form v-else label-position="top">
