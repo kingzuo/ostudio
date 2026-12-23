@@ -151,11 +151,21 @@ const nodes = computed<Node[]>({
     data: { label: c.label, uri: c.uri, selected: selected.value?.type === 'class' && selected.value.id === c.id }
   })),
   set: updated => {
-    const next = { ...canvasPositions.value }
+    const nextPositions = { ...canvasPositions.value }
+    const nextSizes = { ...canvasSizes.value }
     for (const node of updated) {
-      next[node.id] = { x: node.position.x, y: node.position.y }
+      nextPositions[node.id] = { x: node.position.x, y: node.position.y }
+      const nodeStyle = typeof node.style === 'object' && node.style !== null
+        ? node.style as { width?: string | number; height?: string | number }
+        : undefined
+      const width = Number.parseFloat(String(nodeStyle?.width ?? ''))
+      const height = Number.parseFloat(String(nodeStyle?.height ?? ''))
+      if (Number.isFinite(width) && Number.isFinite(height)) {
+        nextSizes[node.id] = { width: Math.max(180, width - 20), height: Math.max(76, height - 20) }
+      }
     }
-    canvasPositions.value = next
+    canvasPositions.value = nextPositions
+    canvasSizes.value = nextSizes
   }
 })
 const edges = computed<Edge[]>(() => {
