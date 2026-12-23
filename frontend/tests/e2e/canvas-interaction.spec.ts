@@ -175,7 +175,18 @@ test('canvas resizing and object relationships persist through the model API', a
 
   // Double-click the edge to edit the semantic label without changing its
   // direction or endpoint URIs.
-  await page.locator('.vue-flow__edge-path').first().dblclick();
+  const edgePath = page.locator('.vue-flow__edge-path').first();
+  const edgeMidpoint = await edgePath.evaluate((element) => {
+    const path = element as SVGPathElement;
+    const point = path.getPointAtLength(path.getTotalLength() / 2);
+    const matrix = path.getScreenCTM();
+    if (!matrix) throw new Error('Relationship edge has no screen transform');
+    const screenPoint = new DOMPoint(point.x, point.y).matrixTransform(matrix);
+    return { x: screenPoint.x, y: screenPoint.y };
+  });
+  // Click the actual SVG stroke rather than the center of its bounding box,
+  // which may lie underneath a node even when the visible edge is unobstructed.
+  await page.mouse.dblclick(edgeMidpoint.x, edgeMidpoint.y);
   const editDialog = page.locator('.el-dialog:visible').last();
   await expect(editDialog).toBeVisible();
   await editDialog.locator('input').first().fill('申报');
