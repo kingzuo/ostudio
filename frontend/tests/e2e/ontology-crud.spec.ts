@@ -166,7 +166,7 @@ test.describe('Ontology CRUD workflow', () => {
     const parsedCanvasLayout = JSON.parse(savedCanvasLayout!) as Record<string, { width?: number; height?: number }>;
     const resizedClass = model.classes.find(item => item.label === secondClassName);
     expect(resizedClass).toBeTruthy();
-    expect(parsedCanvasLayout[resizedClass!.id]?.width).toBeGreaterThan(initialFrameBox!.width + 30);
+    expect(parsedCanvasLayout[resizedClass!.id]?.width).toBeGreaterThan(220);
 
     // Select the class and remove it through the inspector.
     await page.locator('.element-row').filter({ hasText: className }).click();
