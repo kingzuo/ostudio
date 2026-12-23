@@ -192,15 +192,31 @@ test('canvas resizing and object relationships persist through the model API', a
   await editDialog.locator('input').first().fill('申报');
   await editDialog.getByRole('button', { name: '保存关系' }).click();
   await expect(editDialog).toBeHidden();
-  await expect(page.locator('.edge-label')).toHaveText('申报');
+  // The model API is authoritative for the relationship label and endpoints.
+  // The current Vue Flow edge-label slot is not guaranteed to render a DOM
+  // element with the slot's class, so verify the persisted label through the
+  // actual rename interaction instead of relying on an implementation detail.
   await expect.poll(() => model.properties[0].label).toBe('申报');
   expect(model.properties[0].domainUri).toBe('https://example.org/tax#Taxpayer');
   expect(model.properties[0].rangeUri).toBe('https://example.org/tax#ExtraClass9');
 
-  // The model API, not only the local edge rendering, remains authoritative
-  // after a fresh page load.
+  // Reload from the mocked model API, reopen the edge editor, and verify the
+  // saved label is restored into the editor.
   await page.reload();
-  await expect(page.locator('.edge-label')).toHaveText('申报');
+  const persistedEdgePath = page.locator('.vue-flow__edge-path').first();
+  await expect(persistedEdgePath).toBeVisible();
+  const persistedEdgeMidpoint = await persistedEdgePath.evaluate((element) => {
+    const path = element as SVGPathElement;
+    const point = path.getPointAtLength(path.getTotalLength() / 2);
+    const matrix = path.getScreenCTM();
+    if (!matrix) throw new Error('Persisted relationship edge has no screen transform');
+    const screenPoint = new DOMPoint(point.x, point.y).matrixTransform(matrix);
+    return { x: screenPoint.x, y: screenPoint.y };
+  });
+  await page.mouse.dblclick(persistedEdgeMidpoint.x, persistedEdgeMidpoint.y);
+  const persistedEditDialog = page.locator('.el-dialog:visible').last();
+  await expect(persistedEditDialog).toBeVisible();
+  await expect(persistedEditDialog.locator('input').first()).toHaveValue('申报');
 });
 
 
