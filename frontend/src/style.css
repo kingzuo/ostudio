@@ -88,6 +88,5 @@
   overflow: visible;
 }
 .ontology-flow .vue-flow__nodes {
-  position: relative;
   z-index: 4;
 }
