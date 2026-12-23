@@ -73,8 +73,12 @@
 .ontology-flow .concept-node .node-resize-handle.resize-sw { left: -10px; top: calc(100% + 10px); cursor: nesw-resize; }
 .ontology-flow .concept-node .node-resize-handle.resize-w { left: -10px; top: 75%; cursor: ew-resize; }
 .ontology-flow .concept-node .vue-flow__handle {
-  width: 9px;
-  height: 9px;
+  /* Keep connection targets easy to grab after fit-view scales a larger graph. */
+  width: 14px;
+  height: 14px;
+  z-index: 20;
+  pointer-events: all;
+  touch-action: none;
   border: 2px solid #fff;
   background: #557fae;
 }
