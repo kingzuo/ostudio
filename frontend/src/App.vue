@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { messages, type Locale } from './i18n'
-import { VueFlow, MarkerType, useVueFlow, type Node, type Edge } from '@vue-flow/core'
+import { VueFlow, MarkerType, Handle, Position, useVueFlow, type Node, type Edge } from '@vue-flow/core'
 import type { Connection, NodeMouseEvent } from '@vue-flow/core'
 
 type AdminUser = { username: string; role: string; enabled: boolean }
@@ -96,19 +96,43 @@ const availableConstraintKinds = computed<ConstraintKind[]>(() => {
 })
 type CanvasPosition = { x: number; y: number }
 const canvasPositions = ref<Record<string, CanvasPosition>>({})
+type CanvasSize = { width: number; height: number }
+const canvasSizes = ref<Record<string, CanvasSize>>({})
+const resizingNode = ref<{ id: string; startX: number; startY: number; width: number; height: number } | null>(null)
 const { fitView } = useVueFlow()
 const canvasStorageKey = (ontologyId: string) => `ostudio-canvas-layout:${ontologyId}`
 function loadCanvasLayout(ontologyId: string) {
   try {
     const stored = localStorage.getItem(canvasStorageKey(ontologyId))
-    canvasPositions.value = stored ? JSON.parse(stored) as Record<string, CanvasPosition> : {}
+    const layout = stored ? JSON.parse(stored) as { positions?: Record<string, CanvasPosition>; sizes?: Record<string, CanvasSize> } : {}
+    canvasPositions.value = layout.positions ?? (stored ? JSON.parse(stored) as Record<string, CanvasPosition> : {})
+    canvasSizes.value = layout.sizes ?? {}
   } catch {
     canvasPositions.value = {}
   }
 }
 function saveCanvasLayout() {
   if (!activeOntologyId.value) return
-  localStorage.setItem(canvasStorageKey(activeOntologyId.value), JSON.stringify(canvasPositions.value))
+  localStorage.setItem(canvasStorageKey(activeOntologyId.value), JSON.stringify({ positions: canvasPositions.value, sizes: canvasSizes.value }))
+}
+function beginNodeResize(event: PointerEvent, nodeId: string, width: number, height: number) {
+  event.preventDefault()
+  event.stopPropagation()
+  resizingNode.value = { id: nodeId, startX: event.clientX, startY: event.clientY, width, height }
+  window.addEventListener('pointermove', onNodeResizeMove)
+  window.addEventListener('pointerup', endNodeResize, { once: true })
+}
+function onNodeResizeMove(event: PointerEvent) {
+  const active = resizingNode.value
+  if (!active) return
+  const width = Math.max(180, Math.min(520, active.width + event.clientX - active.startX))
+  const height = Math.max(76, Math.min(320, active.height + event.clientY - active.startY))
+  canvasSizes.value = { ...canvasSizes.value, [active.id]: { width, height } }
+}
+function endNodeResize() {
+  window.removeEventListener('pointermove', onNodeResizeMove)
+  resizingNode.value = null
+  saveCanvasLayout()
 }
 function onNodeDragStop(event: { node: Node }) {
   canvasPositions.value = {
@@ -120,7 +144,8 @@ function onNodeDragStop(event: { node: Node }) {
 const nodes = computed<Node[]>(() => model.value.classes.map((c, i) => ({
   id: c.id, type: 'default',
   position: canvasPositions.value[c.id] ?? { x: 90 + (i % 3) * 270, y: 90 + Math.floor(i / 3) * 190 },
-  data: { label: c.label, uri: c.uri, selected: selected.value?.type === 'class' && selected.value.id === c.id }
+  style: { width: `${(canvasSizes.value[c.id]?.width ?? 220) + 20}px`, height: `${(canvasSizes.value[c.id]?.height ?? 92) + 20}px` },
+  data: { label: c.label, uri: c.uri, width: canvasSizes.value[c.id]?.width ?? 220, height: canvasSizes.value[c.id]?.height ?? 92, selected: selected.value?.type === 'class' && selected.value.id === c.id }
 })))
 const edges = computed<Edge[]>(() => {
   const objectEdges: Edge[] = model.value.properties.filter(p => p.kind === 'OBJECT').map(p => ({
@@ -427,6 +452,17 @@ function createRelationFromConnection(connection: Connection) {
   model.value.properties.push(relation)
   selected.value = { type: 'property', id: relation.id }
   void saveModel()
+}
+async function renameEdge(event: { edge: Edge }) {
+  if (event.edge.id.startsWith('subclass:')) return
+  const property = model.value.properties.find(item => item.id === event.edge.id && item.kind === 'OBJECT')
+  if (!property || !['ADMIN', 'MODELER'].includes(currentRole.value)) return
+  const label = window.prompt(t('relationLabelPrompt'), property.label)
+  if (label === null || !label.trim() || label.trim() === property.label) return
+  const previous = property.label
+  property.label = label.trim()
+  if (!await saveModel()) property.label = previous
+  else selected.value = { type: 'property', id: property.id }
 }
 function selectProperty(id: string) { selected.value = { type: 'property', id } }
 function removeSelected() {
@@ -743,8 +779,8 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
           <div class="toolbar-actions"><el-button size="small" plain :disabled="!model.classes.length" @click="applyHierarchicalLayout">{{ t('hierarchicalLayout') }}</el-button><el-tag effect="plain">{{ model.classes.length }} {{ t('classes') }}</el-tag><el-tag effect="plain">{{ model.properties.length }} {{ t('properties') }}</el-tag></div>
         </div>
         <div v-if="!activeOntologyId" class="canvas-empty"><div class="empty-glyph">◇</div><strong>{{ t('createOrSelect') }}</strong><p>{{ t('canvasEmpty') }}</p></div>
-        <VueFlow v-else :nodes="nodes" :edges="edges" fit-view-on-init class="ontology-flow" @node-click="selectNode" @edge-click="selectEdge" @node-drag-stop="onNodeDragStop" @connect="createRelationFromConnection">
-          <template #node-default="{ data }"><div class="concept-node" :class="{ 'node-selected': data.selected }"><span class="node-icon">◇</span><strong>{{ data.label }}</strong><small>owl:Class</small></div></template>
+        <VueFlow v-else :nodes="nodes" :edges="edges" fit-view-on-init class="ontology-flow" @node-click="selectNode" @edge-click="selectEdge" @node-drag-stop="onNodeDragStop" @connect="createRelationFromConnection" @edge-double-click="renameEdge">
+          <template #node-default="{ id, data }"><div class="concept-node" :class="{ 'node-selected': data.selected }" :style="{ width: data.width + 'px', height: data.height + 'px' }"><Handle v-for="position in [Position.Top, Position.Right, Position.Bottom, Position.Left]" :key="'target-' + position" :id="'target-' + position" type="target" :position="position" /><Handle v-for="position in [Position.Top, Position.Right, Position.Bottom, Position.Left]" :key="'source-' + position" :id="'source-' + position" type="source" :position="position" /><span class="node-icon">◇</span><strong>{{ data.label }}</strong><small>owl:Class</small><button class="node-resize-handle" aria-label="Resize class node" @pointerdown="beginNodeResize($event, id, data.width, data.height)"></button></div></template>
           <template #edge-label="{ label }"><span class="edge-label">{{ label }}</span></template>
         </VueFlow>
       </main>

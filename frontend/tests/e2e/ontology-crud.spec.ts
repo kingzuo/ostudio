@@ -83,6 +83,53 @@ test.describe('Ontology CRUD workflow', () => {
     expect(Math.abs(leftPadding - rightPadding)).toBeLessThanOrEqual(1);
     expect(Math.abs(topPadding - bottomPadding)).toBeLessThanOrEqual(1);
 
+    // Resize a class card and verify that its outer Vue Flow node follows it.
+    const resizableFrame = page.locator('.vue-flow__node-default').filter({ hasText: className });
+    const resizeHandle = resizableFrame.locator('.node-resize-handle');
+    const beforeResize = await resizableFrame.boundingBox();
+    expect(beforeResize).not.toBeNull();
+    const resizeBox = await resizeHandle.boundingBox();
+    expect(resizeBox).not.toBeNull();
+    await page.mouse.move(resizeBox!.x + resizeBox!.width / 2, resizeBox!.y + resizeBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(resizeBox!.x + resizeBox!.width / 2 + 70, resizeBox!.y + resizeBox!.height / 2 + 35);
+    await page.mouse.up();
+    const afterResize = await resizableFrame.boundingBox();
+    expect(afterResize).not.toBeNull();
+    expect(afterResize!.width).toBeGreaterThan(beforeResize!.width + 40);
+    expect(afterResize!.height).toBeGreaterThan(beforeResize!.height + 15);
+
+    // Drag a relationship from the first class to the second, then rename it
+    // by double-clicking the edge. Both operations must persist to the UOM model.
+    const sourceNode = page.locator('.vue-flow__node-default').filter({ hasText: className });
+    const targetNode = page.locator('.vue-flow__node-default').filter({ hasText: secondClassName });
+    const sourceHandle = sourceNode.locator('.vue-flow__handle.source').first();
+    const targetHandle = targetNode.locator('.vue-flow__handle.target').first();
+    const sourceBox = await sourceHandle.boundingBox();
+    const targetBox = await targetHandle.boundingBox();
+    expect(sourceBox).not.toBeNull();
+    expect(targetBox).not.toBeNull();
+    page.once('dialog', dialog => dialog.accept('具有申报'));
+    const relationCreate = page.waitForResponse(response =>
+      response.url().includes(`/api/ontologies/${createdOntology.id}/model`) &&
+      response.request().method() === 'PUT'
+    );
+    await page.mouse.move(sourceBox!.x + sourceBox!.width / 2, sourceBox!.y + sourceBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, { steps: 12 });
+    await page.mouse.up();
+    expect((await relationCreate).ok()).toBeTruthy();
+    await expect(page.locator('.edge-label')).toContainText('具有申报');
+
+    page.once('dialog', dialog => dialog.accept('申报'));
+    const relationRename = page.waitForResponse(response =>
+      response.url().includes(`/api/ontologies/${createdOntology.id}/model`) &&
+      response.request().method() === 'PUT'
+    );
+    await page.locator('.vue-flow__edge-path').first().dblclick();
+    expect((await relationRename).ok()).toBeTruthy();
+    await expect(page.locator('.edge-label')).toContainText('申报');
+
     // Verify persistence by reloading the ontology model from the API.
     const modelResponse = await page.request.get(
       `/api/ontologies/${createdOntology.id}/model`,
