@@ -81,6 +81,9 @@ const draftProperty = ref({ label: '', comment: '', localName: '', kind: 'OBJECT
 
 const selectedClass = computed(() => selected.value?.type === 'class' ? model.value.classes.find(c => c.id === selected.value?.id) ?? null : null)
 const selectedProperty = computed(() => selected.value?.type === 'property' ? model.value.properties.find(p => p.id === selected.value?.id) ?? null : null)
+const visibleProperties = computed(() => selectedClass.value
+  ? model.value.properties.filter(property => property.domainUri === selectedClass.value?.uri || (property.kind === 'OBJECT' && property.rangeUri === selectedClass.value?.uri))
+  : model.value.properties)
 const superClassCandidates = computed(() => model.value.classes.filter(c => c.id !== selected.value?.id))
 const inversePropertyCandidates = computed(() => selectedProperty.value
   ? model.value.properties.filter(item => item.kind === 'OBJECT' && item.id !== selectedProperty.value?.id)
@@ -769,8 +772,9 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         <div class="element-list">
           <div class="element-caption">{{ t('classes') }} · {{ model.classes.length }}</div>
           <button v-for="c in model.classes" :key="c.id" class="element-row" :class="{ chosen: selected?.type === 'class' && selected.id === c.id }" @click="selected = { type: 'class', id: c.id }"><span class="class-dot">◇</span>{{ c.label }}</button>
-          <div class="element-caption property-caption">{{ t('properties') }} · {{ model.properties.length }}</div>
-          <button v-for="p in model.properties" :key="p.id" class="element-row" :class="{ chosen: selected?.type === 'property' && selected.id === p.id }" @click="selectProperty(p.id)"><span class="property-dot">⌁</span>{{ p.label }}<el-tag size="small" effect="plain">{{ p.kind === 'OBJECT' ? 'REL' : 'DATA' }}</el-tag></button>
+          <div class="element-caption property-caption">{{ t('properties') }} · {{ visibleProperties.length }}</div>
+          <div v-if="selectedClass && !visibleProperties.length" class="element-empty">{{ t('noClassProperties') }}</div>
+          <button v-for="p in visibleProperties" :key="p.id" class="element-row" :class="{ chosen: selected?.type === 'property' && selected.id === p.id }" @click="selectProperty(p.id)"><span class="property-dot">⌁</span>{{ p.label }}<el-tag size="small" effect="plain">{{ p.kind === 'OBJECT' ? 'REL' : 'DATA' }}</el-tag></button>
         </div>
       </aside>
       <main class="canvas-area">
