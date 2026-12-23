@@ -64,14 +64,14 @@
   transform: translate(-50%, -50%);
   touch-action: none;
 }
-.ontology-flow .concept-node .node-resize-handle.resize-nw { left: 0; top: 0; cursor: nwse-resize; }
-.ontology-flow .concept-node .node-resize-handle.resize-n { left: 50%; top: 0; cursor: ns-resize; }
-.ontology-flow .concept-node .node-resize-handle.resize-ne { left: 100%; top: 0; cursor: nesw-resize; }
-.ontology-flow .concept-node .node-resize-handle.resize-e { left: 100%; top: 50%; cursor: ew-resize; }
-.ontology-flow .concept-node .node-resize-handle.resize-se { left: 100%; top: 100%; cursor: nwse-resize; }
-.ontology-flow .concept-node .node-resize-handle.resize-s { left: 50%; top: 100%; cursor: ns-resize; }
-.ontology-flow .concept-node .node-resize-handle.resize-sw { left: 0; top: 100%; cursor: nesw-resize; }
-.ontology-flow .concept-node .node-resize-handle.resize-w { left: 0; top: 50%; cursor: ew-resize; }
+.ontology-flow .concept-node .node-resize-handle.resize-nw { left: -10px; top: -10px; cursor: nwse-resize; }
+.ontology-flow .concept-node .node-resize-handle.resize-n { left: 25%; top: -10px; cursor: ns-resize; }
+.ontology-flow .concept-node .node-resize-handle.resize-ne { left: calc(100% + 10px); top: -10px; cursor: nesw-resize; }
+.ontology-flow .concept-node .node-resize-handle.resize-e { left: calc(100% + 10px); top: 25%; cursor: ew-resize; }
+.ontology-flow .concept-node .node-resize-handle.resize-se { left: calc(100% + 10px); top: calc(100% + 10px); cursor: nwse-resize; }
+.ontology-flow .concept-node .node-resize-handle.resize-s { left: 75%; top: calc(100% + 10px); cursor: ns-resize; }
+.ontology-flow .concept-node .node-resize-handle.resize-sw { left: -10px; top: calc(100% + 10px); cursor: nesw-resize; }
+.ontology-flow .concept-node .node-resize-handle.resize-w { left: -10px; top: 75%; cursor: ew-resize; }
 .ontology-flow .concept-node .vue-flow__handle {
   width: 9px;
   height: 9px;
