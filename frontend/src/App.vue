@@ -144,7 +144,7 @@ function onNodeDragStop(event: { node: Node }) {
 const nodes = computed<Node[]>(() => model.value.classes.map((c, i) => ({
   id: c.id, type: 'default',
   position: canvasPositions.value[c.id] ?? { x: 90 + (i % 3) * 270, y: 90 + Math.floor(i / 3) * 190 },
-  style: { width: `${canvasSizes.value[c.id]?.width ?? 220}px`, height: `${canvasSizes.value[c.id]?.height ?? 92}px` },
+  style: { width: `${(canvasSizes.value[c.id]?.width ?? 220) + 20}px`, height: `${(canvasSizes.value[c.id]?.height ?? 92) + 20}px` },
   data: { label: c.label, uri: c.uri, width: canvasSizes.value[c.id]?.width ?? 220, height: canvasSizes.value[c.id]?.height ?? 92, selected: selected.value?.type === 'class' && selected.value.id === c.id }
 })))
 const edges = computed<Edge[]>(() => {
