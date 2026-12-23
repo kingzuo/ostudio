@@ -138,7 +138,7 @@ test.describe('Ontology CRUD workflow', () => {
     await createRelationDialog.getByRole('button', { name: '保存关系' }).click();
     expect((await relationCreate).ok()).toBeTruthy();
     await expect(createRelationDialog).toBeHidden();
-    await expect(page.locator('.edge-label')).toContainText('具有申报');
+    await expect(page.getByRole('group').filter({ hasText: '具有申报' })).toBeVisible();
 
     // Selecting either endpoint class must show its associated object property.
     const relationRow = page.locator('.element-list .element-row').filter({ hasText: '具有申报' });
@@ -158,7 +158,7 @@ test.describe('Ontology CRUD workflow', () => {
     await editRelationDialog.getByRole('button', { name: '保存关系' }).click();
     expect((await relationRename).ok()).toBeTruthy();
     await expect(editRelationDialog).toBeHidden();
-    await expect(page.locator('.edge-label')).toContainText('申报');
+    await expect(page.getByRole('group').filter({ hasText: '申报' })).toBeVisible();
 
     // Verify persistence by reloading the ontology model from the API.
     const modelResponse = await page.request.get(

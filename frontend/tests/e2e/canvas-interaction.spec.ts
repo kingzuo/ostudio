@@ -131,7 +131,7 @@ test('canvas resizing and object relationships persist through the model API', a
   await createDialog.locator('input').first().fill('具有申报');
   await createDialog.getByRole('button', { name: '保存关系' }).click();
   await expect(createDialog).toBeHidden();
-  await expect(page.locator('.edge-label')).toContainText('具有申报');
+  await expect(page.getByRole('group').filter({ hasText: '具有申报' })).toBeVisible();
   await expect.poll(() => model.properties.length).toBe(1);
   expect(model.properties[0].kind).toBe('OBJECT');
   expect(model.properties[0].domainUri).toBe('https://example.org/tax#Taxpayer');
@@ -145,7 +145,7 @@ test('canvas resizing and object relationships persist through the model API', a
   await editDialog.locator('input').first().fill('申报');
   await editDialog.getByRole('button', { name: '保存关系' }).click();
   await expect(editDialog).toBeHidden();
-  await expect(page.locator('.edge-label')).toContainText('申报');
+  await expect(page.getByRole('group').filter({ hasText: '申报' })).toBeVisible();
   await expect.poll(() => model.properties[0].label).toBe('申报');
   expect(model.properties[0].domainUri).toBe('https://example.org/tax#Taxpayer');
   expect(model.properties[0].rangeUri).toBe('https://example.org/tax#VatReturn');
@@ -153,5 +153,5 @@ test('canvas resizing and object relationships persist through the model API', a
   // The model API, not only the local edge rendering, remains authoritative
   // after a fresh page load.
   await page.reload();
-  await expect(page.locator('.edge-label')).toContainText('申报');
+  await expect(page.getByRole('group').filter({ hasText: '申报' })).toBeVisible();
 });
