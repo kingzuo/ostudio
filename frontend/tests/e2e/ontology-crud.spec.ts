@@ -62,6 +62,27 @@ test.describe('Ontology CRUD workflow', () => {
     await expect(secondClassDialog).toBeHidden();
     await expect(page.locator('.element-list')).toContainText(secondClassName);
 
+    // The custom class card must remain fully inside Vue Flow's outer node frame,
+    // with matching padding on all four sides (regression for right-edge overflow).
+    const classNodeFrame = page.locator('.vue-flow__node-default').filter({ hasText: secondClassName });
+    const classNodeCard = classNodeFrame.locator('.concept-node');
+    await expect(classNodeFrame).toBeVisible();
+    await expect(classNodeCard).toBeVisible();
+    const frameBox = await classNodeFrame.boundingBox();
+    const cardBox = await classNodeCard.boundingBox();
+    expect(frameBox).not.toBeNull();
+    expect(cardBox).not.toBeNull();
+    const leftPadding = cardBox!.x - frameBox!.x;
+    const topPadding = cardBox!.y - frameBox!.y;
+    const rightPadding = frameBox!.x + frameBox!.width - cardBox!.x - cardBox!.width;
+    const bottomPadding = frameBox!.y + frameBox!.height - cardBox!.y - cardBox!.height;
+    expect(leftPadding).toBeGreaterThanOrEqual(9);
+    expect(topPadding).toBeGreaterThanOrEqual(9);
+    expect(rightPadding).toBeGreaterThanOrEqual(9);
+    expect(bottomPadding).toBeGreaterThanOrEqual(9);
+    expect(Math.abs(leftPadding - rightPadding)).toBeLessThanOrEqual(1);
+    expect(Math.abs(topPadding - bottomPadding)).toBeLessThanOrEqual(1);
+
     // Verify persistence by reloading the ontology model from the API.
     const modelResponse = await page.request.get(
       `/api/ontologies/${createdOntology.id}/model`,
