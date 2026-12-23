@@ -102,11 +102,14 @@ test.describe('Ontology CRUD workflow', () => {
     expect(afterResize!.width).toBeGreaterThan(beforeResize!.width + 40);
     expect(afterResize!.height).toBeGreaterThan(beforeResize!.height + 15);
 
-    // Layout dimensions must survive a browser reload.
+    // Layout dimensions must survive a browser reload. Compare the node's
+    // CSS dimensions rather than screen pixels because fit-view may change zoom.
+    const resizedCardWidth = await resizableFrame.locator('.concept-node').evaluate(el => (el as HTMLElement).style.width);
     await page.reload();
     const reloadedFrame = page.locator('.vue-flow__node-default').filter({ hasText: className });
     await expect(reloadedFrame).toBeVisible();
-    await expect.poll(async () => (await reloadedFrame.boundingBox())?.width ?? 0).toBeGreaterThan(afterResize!.width - 3);
+    await expect.poll(async () => reloadedFrame.locator('.concept-node').evaluate(el => (el as HTMLElement).style.width))
+      .toBe(resizedCardWidth);
     await reloadedFrame.click({ position: { x: 45, y: 35 } });
     await expect(reloadedFrame.locator('.node-resize-handle')).toHaveCount(8);
 

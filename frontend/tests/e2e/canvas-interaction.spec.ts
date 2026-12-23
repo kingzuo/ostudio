@@ -103,11 +103,13 @@ test('canvas resizing and object relationships persist through the model API', a
   expect(afterResize!.height).toBeGreaterThan(beforeResize!.height + 15);
 
   // Canvas dimensions are browser-local layout data and must survive reload.
+  // Compare CSS dimensions because fit-view can legitimately change viewport zoom.
+  const resizedCardWidth = await taxpayer.locator('.concept-node').evaluate(el => (el as HTMLElement).style.width);
   await page.reload();
   const reloadedTaxpayer = page.locator('.vue-flow__node-default').filter({ hasText: '纳税人' });
   await expect(reloadedTaxpayer).toBeVisible();
-  await expect.poll(async () => (await reloadedTaxpayer.boundingBox())?.width ?? 0)
-    .toBeGreaterThan(afterResize!.width - 3);
+  await expect.poll(async () => reloadedTaxpayer.locator('.concept-node').evaluate(el => (el as HTMLElement).style.width))
+    .toBe(resizedCardWidth);
 
   // Drag from the source class to the target class to create a directed
   // ObjectProperty, then verify the create dialog and persisted Domain/Range.
