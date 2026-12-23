@@ -191,3 +191,128 @@ test('canvas resizing and object relationships persist through the model API', a
   await page.reload();
   await expect(page.getByRole('group').filter({ hasText: '申报' })).toBeVisible();
 });
+
+
+/**
+ * Build a graph with an exact class count for fit-view regression coverage.
+ * The first and last classes are deliberately used as the relationship
+ * endpoints so every case exercises a long-span connection across the graph.
+ */
+async function openCanvasWithClassCount(page: import('@playwright/test').Page, nodeCount: number) {
+  const classes = Array.from({ length: nodeCount }, (_, index) => {
+    const isTaxpayer = index === 0;
+    const isVatReturn = index === 1;
+    const id = isTaxpayer ? 'taxpayer' : isVatReturn ? 'vat-return' : `extra-class-${index - 1}`;
+    const uri = isTaxpayer
+      ? 'https://example.org/tax#Taxpayer'
+      : isVatReturn
+        ? 'https://example.org/tax#VatReturn'
+        : `https://example.org/tax#ExtraClass${index - 1}`;
+    const label = isTaxpayer ? '纳税人' : isVatReturn ? '增值税申报' : `扩展类${index - 1}`;
+    return {
+      id, uri, label, comment: '', superClassUri: null, definition: '',
+      synonyms: [], scope: '', examples: [],
+    };
+  });
+  let model = { classes, properties: [] as any[], constraints: [] as any[] };
+  const workflow = {
+    ontologyId: 'ontology-1', status: 'DRAFT', reviewComment: null,
+    submittedAt: null, reviewedAt: null,
+  };
+
+  await page.addInitScript(() => {
+    sessionStorage.setItem('ostudio-auth', btoa('canvas-e2e:canvas-e2e'));
+    localStorage.setItem('ostudio-locale', 'zh-CN');
+  });
+  await page.route('**/api/auth/me', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ username: 'canvas-e2e', role: 'ADMIN' }),
+  }));
+  await page.route('**/api/ontologies', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify([{
+      id: 'ontology-1', name: 'Canvas Matrix Ontology',
+      namespace: 'https://example.org/tax#', description: '',
+    }]),
+  }));
+  await page.route('**/api/ontologies/ontology-1/model', async route => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(model) });
+      return;
+    }
+    if (route.request().method() === 'PUT') {
+      model = route.request().postDataJSON() as typeof model;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(model) });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.route('**/api/ontologies/ontology-1/workflow', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify(workflow),
+  }));
+
+  await page.goto('/');
+  await expect(page.locator('.canvas-toolbar')).toContainText('Canvas Matrix Ontology');
+  await expect(page.locator('.vue-flow__node-default')).toHaveCount(nodeCount);
+  return {
+    model: () => model,
+    sourceLabel: '纳税人',
+    targetLabel: nodeCount === 2 ? '增值税申报' : `扩展类${nodeCount - 2}`,
+    targetUri: nodeCount === 2
+      ? 'https://example.org/tax#VatReturn'
+      : `https://example.org/tax#ExtraClass${nodeCount - 2}`,
+  };
+}
+
+for (const nodeCount of [2, 3, 5, 8, 12, 20]) {
+  test(`relationship dragging works with exactly ${nodeCount} classes after fit-view`, async ({ page }) => {
+    test.setTimeout(90_000);
+    const canvas = await openCanvasWithClassCount(page, nodeCount);
+    const nodes = page.locator('.vue-flow__node-default');
+    await expect(nodes).toHaveCount(nodeCount);
+
+    // Check every node's four source and four target handles, then drag a
+    // real connection from the first node to the last node.
+    for (const node of await nodes.all()) {
+      const sources = node.locator('.vue-flow__handle.source');
+      const targets = node.locator('.vue-flow__handle.target');
+      await expect(sources).toHaveCount(4);
+      await expect(targets).toHaveCount(4);
+      for (const handle of await node.locator('.vue-flow__handle.source, .vue-flow__handle.target').all()) {
+        const box = await handle.boundingBox();
+        expect(box, `handle should have a visible hit area at ${nodeCount} nodes`).not.toBeNull();
+        expect(box!.width, `handle width at ${nodeCount} nodes`).toBeGreaterThan(0);
+        expect(box!.height, `handle height at ${nodeCount} nodes`).toBeGreaterThan(0);
+      }
+    }
+
+    const firstNode = nodes.filter({ hasText: canvas.sourceLabel }).first();
+    const lastNode = nodes.filter({ hasText: canvas.targetLabel }).first();
+    const source = firstNode.locator('.vue-flow__handle.source').first();
+    const target = lastNode.locator('.vue-flow__handle.target').first();
+    const sourceBox = await source.boundingBox();
+    const targetBox = await target.boundingBox();
+    expect(sourceBox).not.toBeNull();
+    expect(targetBox).not.toBeNull();
+
+    await page.mouse.move(sourceBox!.x + sourceBox!.width / 2, sourceBox!.y + sourceBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      targetBox!.x + targetBox!.width / 2,
+      targetBox!.y + targetBox!.height / 2,
+      { steps: 16 },
+    );
+    await page.mouse.up();
+
+    const dialog = page.locator('.el-dialog:visible').last();
+    await expect(dialog, `relationship dialog should open with ${nodeCount} classes`).toBeVisible();
+    await dialog.locator('input').first().fill(`连接测试-${nodeCount}`);
+    await dialog.getByRole('button', { name: '保存关系' }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect.poll(() => canvas.model().properties.length).toBe(1);
+    expect(canvas.model().properties[0].kind).toBe('OBJECT');
+    expect(canvas.model().properties[0].domainUri).toBe('https://example.org/tax#Taxpayer');
+    expect(canvas.model().properties[0].rangeUri).toBe(canvas.targetUri);
+  });
+}
