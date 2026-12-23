@@ -85,7 +85,7 @@ test.describe('Ontology CRUD workflow', () => {
 
     // Resize a class card and verify that its outer Vue Flow node follows it.
     const resizableFrame = page.locator('.vue-flow__node-default').filter({ hasText: className });
-    const resizeHandle = resizableFrame.locator('.node-resize-handle');
+    const resizeHandle = resizableFrame.locator('.vue-flow__resize-control.handle-bottom-right');
     const beforeResize = await resizableFrame.boundingBox();
     expect(beforeResize).not.toBeNull();
     const resizeBox = await resizeHandle.boundingBox();
@@ -109,7 +109,6 @@ test.describe('Ontology CRUD workflow', () => {
     const targetBox = await targetHandle.boundingBox();
     expect(sourceBox).not.toBeNull();
     expect(targetBox).not.toBeNull();
-    page.once('dialog', dialog => dialog.accept('具有申报'));
     const relationCreate = page.waitForResponse(response =>
       response.url().includes(`/api/ontologies/${createdOntology.id}/model`) &&
       response.request().method() === 'PUT'
@@ -119,15 +118,19 @@ test.describe('Ontology CRUD workflow', () => {
     await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, { steps: 12 });
     await page.mouse.up();
     expect((await relationCreate).ok()).toBeTruthy();
-    await expect(page.locator('.edge-label')).toContainText('具有申报');
+    await expect(page.locator('.edge-label')).toContainText('关联');
 
-    page.once('dialog', dialog => dialog.accept('申报'));
+    await page.locator('.vue-flow__edge-path').first().dblclick();
+    const relationDialog = page.locator('.el-dialog').filter({ hasText: '编辑关系' });
+    await expect(relationDialog).toBeVisible();
+    await relationDialog.locator('input').first().fill('申报');
     const relationRename = page.waitForResponse(response =>
       response.url().includes(`/api/ontologies/${createdOntology.id}/model`) &&
       response.request().method() === 'PUT'
     );
-    await page.locator('.vue-flow__edge-path').first().dblclick();
+    await relationDialog.getByRole('button', { name: '保存' }).click();
     expect((await relationRename).ok()).toBeTruthy();
+    await expect(relationDialog).toBeHidden();
     await expect(page.locator('.edge-label')).toContainText('申报');
 
     // Verify persistence by reloading the ontology model from the API.
