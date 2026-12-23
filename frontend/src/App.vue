@@ -144,7 +144,13 @@ const edges = computed<Edge[]>(() => {
 })
 
 function localName(uri: string) { return uri.split(/[\/#]/).filter(Boolean).pop() ?? '' }
-function makeUri(name: string) { return namespace.value + name.replace(/[^a-zA-Z0-9_-]/g, '') }
+function makeUri(name: string) {
+  // Encode Unicode local names instead of stripping non-ASCII characters.
+  // Otherwise distinct Chinese labels (for example 管道 and 设备) both
+  // collapse to an empty local name and collide on the namespace URI.
+  const local = name.trim().replace(/\\s+/g, '_')
+  return namespace.value + encodeURIComponent(local)
+}
 function newId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
   const bytes = new Uint8Array(16)
