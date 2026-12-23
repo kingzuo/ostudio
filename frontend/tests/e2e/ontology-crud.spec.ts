@@ -46,6 +46,22 @@ test.describe('Ontology CRUD workflow', () => {
     await expect(classDialog).toBeHidden();
     await expect(page.locator('.element-list')).toContainText(className);
 
+    // A second Chinese-named class must get a distinct URI and persist.
+    await page.getByRole('button', { name: /添加类/ }).click();
+    const secondClassDialog = page.locator('.el-dialog').filter({ hasText: '添加类' });
+    await expect(secondClassDialog).toBeVisible();
+    const secondClassName = '设备';
+    await secondClassDialog.locator('input').nth(0).fill(secondClassName);
+    const secondClassSavePromise = page.waitForResponse(response =>
+      response.url().includes(`/api/ontologies/${createdOntology.id}/model`) &&
+      response.request().method() === 'PUT'
+    );
+    await secondClassDialog.getByRole('button', { name: '创建' }).click();
+    const secondClassSave = await secondClassSavePromise;
+    expect(secondClassSave.ok()).toBeTruthy();
+    await expect(secondClassDialog).toBeHidden();
+    await expect(page.locator('.element-list')).toContainText(secondClassName);
+
     // Verify persistence by reloading the ontology model from the API.
     const modelResponse = await page.request.get(
       `/api/ontologies/${createdOntology.id}/model`,
