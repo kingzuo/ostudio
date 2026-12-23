@@ -85,6 +85,7 @@ test.describe('Ontology CRUD workflow', () => {
 
     // Resize a class card and verify that its outer Vue Flow node follows it.
     const resizableFrame = page.locator('.vue-flow__node-default').filter({ hasText: className });
+    await resizableFrame.click();
     const resizeHandle = resizableFrame.locator('.vue-flow__resize-control.handle-bottom-right');
     const beforeResize = await resizableFrame.boundingBox();
     expect(beforeResize).not.toBeNull();
@@ -103,8 +104,8 @@ test.describe('Ontology CRUD workflow', () => {
     // by double-clicking the edge. Both operations must persist to the UOM model.
     const sourceNode = page.locator('.vue-flow__node-default').filter({ hasText: className });
     const targetNode = page.locator('.vue-flow__node-default').filter({ hasText: secondClassName });
-    const sourceHandle = sourceNode.locator('.vue-flow__handle.source').first();
-    const targetHandle = targetNode.locator('.vue-flow__handle.target').first();
+    const sourceHandle = sourceNode.locator('.vue-flow__handle.source.vue-flow__handle-right').first();
+    const targetHandle = targetNode.locator('.vue-flow__handle.target.vue-flow__handle-left').first();
     const sourceBox = await sourceHandle.boundingBox();
     const targetBox = await targetHandle.boundingBox();
     expect(sourceBox).not.toBeNull();
