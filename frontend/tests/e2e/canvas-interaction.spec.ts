@@ -36,6 +36,19 @@ test('canvas resizing and object relationships persist through the model API', a
         scope: '',
         examples: [],
       },
+      // Stress fit-view and connection handles with a larger graph rather than
+      // relying on a fixed three-node example.
+      ...Array.from({ length: 9 }, (_, index) => ({
+        id: `extra-class-${index + 1}`,
+        uri: `https://example.org/tax#ExtraClass${index + 1}`,
+        label: `扩展类${index + 1}`,
+        comment: '',
+        superClassUri: null,
+        definition: '',
+        synonyms: [],
+        scope: '',
+        examples: [],
+      })),
     ],
     properties: [],
     constraints: [],
@@ -92,10 +105,20 @@ test('canvas resizing and object relationships persist through the model API', a
   const taxpayer = page.locator('.vue-flow__node-default').filter({ hasText: '纳税人' });
   const vatReturn = page.locator('.vue-flow__node-default').filter({ hasText: '增值税申报' });
   const filingRecord = page.locator('.vue-flow__node-default').filter({ hasText: '申报记录' });
+  const lastClass = page.locator('.vue-flow__node-default').filter({ hasText: '扩展类9' });
   await expect(taxpayer).toBeVisible();
   await expect(vatReturn).toBeVisible();
   await expect(filingRecord).toBeVisible();
-  await expect(page.locator('.vue-flow__node-default')).toHaveCount(3);
+  await expect(lastClass).toBeVisible();
+  await expect(page.locator('.vue-flow__node-default')).toHaveCount(12);
+  // Every class must retain four source and four target handles after fit-view.
+  for (const node of await page.locator('.vue-flow__node-default').all()) {
+    await expect(node.locator('.vue-flow__handle.source')).toHaveCount(4);
+    await expect(node.locator('.vue-flow__handle.target')).toHaveCount(4);
+    for (const handle of await node.locator('.vue-flow__handle.source, .vue-flow__handle.target').all()) {
+      expect(await handle.boundingBox()).not.toBeNull();
+    }
+  }
 
   // Select a class and resize from a corner. All four edges and four corners
   // must be available, and the outer Vue Flow frame must follow the card.
@@ -128,7 +151,7 @@ test('canvas resizing and object relationships persist through the model API', a
   // Drag from the source class to the target class to create a directed
   // ObjectProperty, then verify the create dialog and persisted Domain/Range.
   const sourceHandle = reloadedTaxpayer.locator('.vue-flow__handle.source').first();
-  const targetHandle = filingRecord.locator('.vue-flow__handle.target').first();
+  const targetHandle = lastClass.locator('.vue-flow__handle.target').first();
   const sourceBox = await sourceHandle.boundingBox();
   const targetBox = await targetHandle.boundingBox();
   expect(sourceBox).not.toBeNull();
@@ -148,7 +171,7 @@ test('canvas resizing and object relationships persist through the model API', a
   await expect.poll(() => model.properties.length).toBe(1);
   expect(model.properties[0].kind).toBe('OBJECT');
   expect(model.properties[0].domainUri).toBe('https://example.org/tax#Taxpayer');
-  expect(model.properties[0].rangeUri).toBe('https://example.org/tax#FilingRecord');
+  expect(model.properties[0].rangeUri).toBe('https://example.org/tax#ExtraClass9');
 
   // Double-click the edge to edit the semantic label without changing its
   // direction or endpoint URIs.
@@ -161,7 +184,7 @@ test('canvas resizing and object relationships persist through the model API', a
   await expect(page.getByRole('group').filter({ hasText: '申报' })).toBeVisible();
   await expect.poll(() => model.properties[0].label).toBe('申报');
   expect(model.properties[0].domainUri).toBe('https://example.org/tax#Taxpayer');
-  expect(model.properties[0].rangeUri).toBe('https://example.org/tax#FilingRecord');
+  expect(model.properties[0].rangeUri).toBe('https://example.org/tax#ExtraClass9');
 
   // The model API, not only the local edge rendering, remains authoritative
   // after a fresh page load.
