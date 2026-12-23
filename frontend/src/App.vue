@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { messages, type Locale } from './i18n'
-import { VueFlow, type Node, type Edge } from '@vue-flow/core'
+import { VueFlow, MarkerType, useVueFlow, type Node, type Edge } from '@vue-flow/core'
 import type { Connection, NodeMouseEvent } from '@vue-flow/core'
 
 type AdminUser = { username: string; role: string; enabled: boolean }
@@ -76,7 +76,7 @@ const selectedVersion = ref<OntologyVersionSnapshot | null>(null)
 const compareFromId = ref('')
 const compareToId = ref('')
 const comparison = ref<OntologyVersionComparison | null>(null)
-const draftClass = ref({ label: '', comment: '', localName: '' })
+const draftClass = ref({ label: '', comment: '', localName: '', superClassUri: '' })
 const draftProperty = ref({ label: '', comment: '', localName: '', kind: 'OBJECT' as 'DATATYPE' | 'OBJECT', domainUri: '', rangeUri: '' })
 
 const selectedClass = computed(() => selected.value?.type === 'class' ? model.value.classes.find(c => c.id === selected.value?.id) ?? null : null)
@@ -96,6 +96,7 @@ const availableConstraintKinds = computed<ConstraintKind[]>(() => {
 })
 type CanvasPosition = { x: number; y: number }
 const canvasPositions = ref<Record<string, CanvasPosition>>({})
+const { fitView } = useVueFlow()
 const canvasStorageKey = (ontologyId: string) => `ostudio-canvas-layout:${ontologyId}`
 function loadCanvasLayout(ontologyId: string) {
   try {
@@ -127,6 +128,7 @@ const edges = computed<Edge[]>(() => {
     source: model.value.classes.find(c => c.uri === p.domainUri)?.id ?? '',
     target: model.value.classes.find(c => c.uri === p.rangeUri)?.id ?? '',
     label: p.label, type: 'smoothstep', animated: false,
+    markerEnd: { type: MarkerType.ArrowClosed, color: '#6687ad', width: 18, height: 18 },
     style: { stroke: '#6687ad', strokeWidth: 1.8 },
     labelStyle: { fill: '#53677f', fontSize: '11px', fontWeight: 600 },
     labelBgStyle: { fill: '#ffffff', fillOpacity: 0.9 }
@@ -136,6 +138,7 @@ const edges = computed<Edge[]>(() => {
     source: model.value.classes.find(parent => parent.uri === c.superClassUri)?.id ?? '',
     target: c.id,
     label: 'subClassOf', type: 'smoothstep', animated: false,
+    markerEnd: { type: MarkerType.ArrowClosed, color: '#9a86b8', width: 16, height: 16 },
     style: { stroke: '#9a86b8', strokeWidth: 1.6, strokeDasharray: '5 4' },
     labelStyle: { fill: '#806b9e', fontSize: '10px', fontWeight: 600 },
     labelBgStyle: { fill: '#f7f4fb', fillOpacity: 0.95 }
@@ -292,7 +295,7 @@ async function removeConstraint(id: string) {
   model.value.constraints = previous.filter(item => item.id !== id)
   if (!await saveModel()) model.value.constraints = previous
 }
-function openClassDialog() { draftClass.value = { label: '', comment: '', localName: '' }; dialog.value = 'class'; dialogVisible.value = true }
+function openClassDialog() { draftClass.value = { label: '', comment: '', localName: '', superClassUri: '' }; dialog.value = 'class'; dialogVisible.value = true }
 async function addClass() {
   const label = draftClass.value.label.trim()
   const local = draftClass.value.localName.trim() || label.replace(/\s+/g, '')
@@ -301,11 +304,15 @@ async function addClass() {
   if (model.value.classes.some(c => c.uri === uri)) { setError(t('classUriExists')); return }
   const previousClasses = model.value.classes
   const previousSelected = selected.value
-  const item: OntologyClass = { id: newId(), uri, label, comment: draftClass.value.comment, superClassUri: null, definition: '', synonyms: [], scope: '', examples: [] }
+  const item: OntologyClass = { id: newId(), uri, label, comment: draftClass.value.comment, superClassUri: draftClass.value.superClassUri || null, definition: '', synonyms: [], scope: '', examples: [] }
   model.value = { ...model.value, classes: [...previousClasses, item] }
   selected.value = { type: 'class', id: item.id }
-  if (await saveModel()) { dialogVisible.value = false; dialog.value = null }
-  else { model.value = { ...model.value, classes: previousClasses }; selected.value = previousSelected }
+  if (await saveModel()) {
+    dialogVisible.value = false
+    dialog.value = null
+    await nextTick()
+    await fitView({ padding: 0.2, duration: 300 })
+  } else { model.value = { ...model.value, classes: previousClasses }; selected.value = previousSelected }
 }
 function openPropertyDialog() {
   if (model.value.classes.length < 1) { setError(t('createClassFirst')); return }
@@ -1004,6 +1011,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       <el-form v-if="dialog === 'class'" label-position="top">
         <el-form-item :label="t('classLabel')" required><el-input v-model="draftClass.label" :placeholder="t('equipmentExample')" /></el-form-item>
         <el-form-item :label="t('uriLocalName')"><el-input v-model="draftClass.localName" :placeholder="t('equipmentOptional')" /></el-form-item>
+        <el-form-item :label="t('superClass')"><el-select v-model="draftClass.superClassUri" class="full-width" clearable :placeholder="t('noSuperClass')"><el-option v-for="c in model.classes" :key="c.uri" :label="c.label" :value="c.uri" /></el-select></el-form-item>
         <el-form-item :label="t('comment')"><el-input v-model="draftClass.comment" type="textarea" /></el-form-item>
       </el-form>
       <el-form v-else label-position="top">
