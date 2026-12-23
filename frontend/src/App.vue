@@ -147,8 +147,11 @@ const nodes = computed<Node[]>({
     const next = { ...canvasPositions.value }
     for (const node of updated) {
       const previous = next[node.id] ?? { x: node.position.x, y: node.position.y }
-      const width = Number.parseFloat(String(node.style?.width ?? ''))
-      const height = Number.parseFloat(String(node.style?.height ?? ''))
+      const nodeStyle = typeof node.style === 'object' && node.style !== null
+        ? node.style as { width?: string | number; height?: string | number }
+        : undefined
+      const width = Number.parseFloat(String(nodeStyle?.width ?? ''))
+      const height = Number.parseFloat(String(nodeStyle?.height ?? ''))
       next[node.id] = {
         ...previous,
         x: node.position.x,
