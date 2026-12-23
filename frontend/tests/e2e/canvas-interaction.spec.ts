@@ -192,7 +192,7 @@ test('canvas resizing and object relationships persist through the model API', a
   await editDialog.locator('input').first().fill('申报');
   await editDialog.getByRole('button', { name: '保存关系' }).click();
   await expect(editDialog).toBeHidden();
-  await expect(page.getByRole('group').filter({ hasText: '申报' })).toBeVisible();
+  await expect(page.locator('.edge-label')).toHaveText('申报');
   await expect.poll(() => model.properties[0].label).toBe('申报');
   expect(model.properties[0].domainUri).toBe('https://example.org/tax#Taxpayer');
   expect(model.properties[0].rangeUri).toBe('https://example.org/tax#ExtraClass9');
@@ -200,7 +200,7 @@ test('canvas resizing and object relationships persist through the model API', a
   // The model API, not only the local edge rendering, remains authoritative
   // after a fresh page load.
   await page.reload();
-  await expect(page.getByRole('group').filter({ hasText: '申报' })).toBeVisible();
+  await expect(page.locator('.edge-label')).toHaveText('申报');
 });
 
 
@@ -306,7 +306,26 @@ for (const nodeCount of [2, 3, 5, 8, 12, 20]) {
     expect(sourceBox).not.toBeNull();
     expect(targetBox).not.toBeNull();
 
-    await page.mouse.move(sourceBox!.x + sourceBox!.width / 2, sourceBox!.y + sourceBox!.height / 2);
+    const sourcePoint = { x: sourceBox!.x + sourceBox!.width / 2, y: sourceBox!.y + sourceBox!.height / 2 };
+    const targetPoint = { x: targetBox!.x + targetBox!.width / 2, y: targetBox!.y + targetBox!.height / 2 };
+    const hitDiagnostics = await page.evaluate(({ sourcePoint, targetPoint }) => {
+      const inspect = (point: { x: number; y: number }) => {
+        const hit = document.elementFromPoint(point.x, point.y) as HTMLElement | null;
+        const handle = hit?.closest('.vue-flow__handle') as HTMLElement | null;
+        return {
+          hitClass: hit?.getAttribute('class') ?? hit?.tagName ?? null,
+          handleClass: handle?.getAttribute('class') ?? null,
+          pointerEvents: handle ? getComputedStyle(handle).pointerEvents : null,
+          rect: handle ? { width: handle.getBoundingClientRect().width, height: handle.getBoundingClientRect().height } : null,
+        };
+      };
+      const pane = document.querySelector('.vue-flow__transformationpane') as HTMLElement | null;
+      return { source: inspect(sourcePoint), target: inspect(targetPoint), transform: pane ? getComputedStyle(pane).transform : null };
+    }, { sourcePoint, targetPoint });
+    console.log(`connection hit diagnostics (${nodeCount} classes): ${JSON.stringify(hitDiagnostics)}`);
+    expect(hitDiagnostics.source.handleClass, `source point should hit a connection handle at ${nodeCount} classes`).toContain('source');
+    expect(hitDiagnostics.target.handleClass, `target point should hit a connection handle at ${nodeCount} classes`).toContain('target');
+    await page.mouse.move(sourcePoint.x, sourcePoint.y);
     await page.mouse.down();
     await page.mouse.move(
       targetBox!.x + targetBox!.width / 2,
