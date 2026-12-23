@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { messages, type Locale } from './i18n'
-import { VueFlow, type Node, type Edge } from '@vue-flow/core'
+import { VueFlow, MarkerType, type Node, type Edge } from '@vue-flow/core'
 import type { Connection, NodeMouseEvent } from '@vue-flow/core'
 
 type AdminUser = { username: string; role: string; enabled: boolean }
@@ -127,6 +127,7 @@ const edges = computed<Edge[]>(() => {
     source: model.value.classes.find(c => c.uri === p.domainUri)?.id ?? '',
     target: model.value.classes.find(c => c.uri === p.rangeUri)?.id ?? '',
     label: p.label, type: 'smoothstep', animated: false,
+    markerEnd: { type: MarkerType.ArrowClosed, color: '#6687ad', width: 18, height: 18 },
     style: { stroke: '#6687ad', strokeWidth: 1.8 },
     labelStyle: { fill: '#53677f', fontSize: '11px', fontWeight: 600 },
     labelBgStyle: { fill: '#ffffff', fillOpacity: 0.9 }
@@ -136,6 +137,7 @@ const edges = computed<Edge[]>(() => {
     source: model.value.classes.find(parent => parent.uri === c.superClassUri)?.id ?? '',
     target: c.id,
     label: 'subClassOf', type: 'smoothstep', animated: false,
+    markerEnd: { type: MarkerType.ArrowClosed, color: '#9a86b8', width: 16, height: 16 },
     style: { stroke: '#9a86b8', strokeWidth: 1.6, strokeDasharray: '5 4' },
     labelStyle: { fill: '#806b9e', fontSize: '10px', fontWeight: 600 },
     labelBgStyle: { fill: '#f7f4fb', fillOpacity: 0.95 }
