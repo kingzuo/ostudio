@@ -9,3 +9,24 @@
 .admin-create-form{display:flex;flex-wrap:wrap;gap:0 8px;padding:12px 12px 0;background:#f7f9fc;border:1px solid #e8edf2;border-radius:8px;margin-bottom:16px}.admin-create-form .el-form-item{margin-bottom:12px}.admin-security-note{margin-top:14px}
 
 .dependency-create-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px;background:#f7f9fc;border:1px solid #e8edf2;border-radius:8px;margin-bottom:14px}.dependency-edge{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #edf0f4;font-size:12px;color:#526176}.dependency-graph{margin-top:18px}.dependency-graph>strong{display:block;margin-bottom:8px;font-size:12px;color:#536176}
+
+
+/* Keep the Vue Flow default node frame around the custom class card.
+   Vue Flow's default node has a fixed 150px width; the card's previous
+   min-width (180px) made it overflow that outer frame. */
+.ontology-flow .vue-flow__node-default {
+  width: 220px;
+  padding: 10px;
+  box-sizing: border-box;
+}
+
+.ontology-flow .concept-node {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.ontology-flow .concept-node strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
