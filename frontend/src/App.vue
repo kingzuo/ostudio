@@ -13,6 +13,7 @@ type ConstraintKind = 'REQUIRED' | 'MIN_COUNT' | 'MAX_COUNT' | 'DATATYPE' | 'CLA
 type OntologyConstraint = { id: string; uri: string; label: string; definition: string; targetClassUri: string; targetPropertyUri: string; kind: ConstraintKind; severity: 'INFO' | 'WARNING' | 'VIOLATION'; parameters: Record<string, string>; message: string; examples: string[] }
 type OntologyModel = { classes: OntologyClass[]; properties: OntologyProperty[]; constraints: OntologyConstraint[] }
 type OntologyWorkflowStatus = { ontologyId: string; status: 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'REJECTED'; reviewComment: string | null; submittedAt: string | null; reviewedAt: string | null }
+type ReviewQueueItem = { ontology: OntologyDefinition; workflow: OntologyWorkflowStatus }
 type OntologyVersionSummary = { id: string; ontologyId: string; versionNumber: number; label: string; createdAt: string }
 type OntologyVersionSnapshot = { version: OntologyVersionSummary; model: OntologyModel; dependencyManifestJson?: string }
 type OntologyDependency = { id: string; sourceOntologyId: string; targetOntologyId: string; targetOntologyName: string; targetNamespace: string; dependencyType: 'IMPORT' | 'EXTEND'; lockedVersionId: string | null; lockedVersionNumber: number | null; namespacePrefix: string | null }
@@ -67,6 +68,12 @@ const dependencyPrefix = ref('')
 const dependencyTargetVersions = ref<OntologyVersionSummary[]>([])
 const auditDialog = ref(false)
 const auditEvents = ref<AuditEvent[]>([])
+const reviewQueueDialog = ref(false)
+const reviewQueue = ref<ReviewQueueItem[]>([])
+const reviewDialog = ref(false)
+const reviewTarget = ref<ReviewQueueItem | null>(null)
+const reviewDecision = ref<'APPROVED' | 'REJECTED'>('APPROVED')
+const reviewComment = ref('')
 const adminDialog = ref(false)
 const adminUsers = ref<AdminUser[]>([])
 const adminNewUser = ref({ username: '', password: '', role: 'MODELER' })
@@ -521,6 +528,46 @@ async function loadAuditEvents() {
   catch (e) { setError(e instanceof Error ? e.message : t('auditLoadFailed')) }
 }
 async function openAuditDialog() { auditDialog.value = true; await loadAuditEvents() }
+async function loadReviewQueue() {
+  try {
+    const items = await request<OntologyDefinition[]>('/api/ontologies')
+    const statuses = await Promise.all(items.map(ontology =>
+      request<OntologyWorkflowStatus>(`/api/ontologies/${ontology.id}/workflow`)
+    ))
+    reviewQueue.value = items
+      .map((ontology, index) => ({ ontology, workflow: statuses[index] }))
+      .filter(item => item.workflow.status === 'IN_REVIEW')
+      .sort((a, b) => (a.workflow.submittedAt ?? '').localeCompare(b.workflow.submittedAt ?? ''))
+  } catch (e) { setError(e instanceof Error ? e.message : t('reviewQueueLoadFailed')) }
+}
+async function openReviewQueue() {
+  reviewQueueDialog.value = true
+  await loadReviewQueue()
+}
+function openReviewDialog(item: ReviewQueueItem) {
+  reviewTarget.value = item
+  reviewDecision.value = 'APPROVED'
+  reviewComment.value = ''
+  reviewDialog.value = true
+}
+async function submitReviewDecision() {
+  if (!reviewTarget.value || !reviewComment.value.trim()) return
+  busy.value = true
+  errorMessage.value = ''
+  try {
+    const id = reviewTarget.value.ontology.id
+    const updated = await request<OntologyWorkflowStatus>(`/api/ontologies/${id}/workflow/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ approved: reviewDecision.value === 'APPROVED', comment: reviewComment.value.trim() })
+    })
+    if (activeOntologyId.value === id) workflow.value = updated
+    reviewDialog.value = false
+    reviewTarget.value = null
+    await loadReviewQueue()
+  } catch (e) { setError(e instanceof Error ? e.message : t('reviewFailed')) }
+  finally { busy.value = false }
+}
 async function loadDependencies() {
   if (!activeOntologyId.value) return
   try {
@@ -603,16 +650,6 @@ async function submitForReview() {
   busy.value = true; errorMessage.value = ''
   try { workflow.value = await request<OntologyWorkflowStatus>(`/api/ontologies/${activeOntologyId.value}/workflow/submit`, { method: 'POST' }) }
   catch (e) { setError(e instanceof Error ? e.message : t('submitReviewFailed')) }
-  finally { busy.value = false }
-}
-async function reviewDraft(approved: boolean) {
-  if (!activeOntologyId.value) return
-  const comment = window.prompt(t(approved ? 'approveComment' : 'rejectComment'), '') ?? ''
-  if (!approved && !comment.trim()) { setError(t('rejectCommentRequired')); return }
-  busy.value = true; errorMessage.value = ''
-  try {
-    workflow.value = await request<OntologyWorkflowStatus>(`/api/ontologies/${activeOntologyId.value}/workflow/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ approved, comment }) })
-  } catch (e) { setError(e instanceof Error ? e.message : t('reviewFailed')) }
   finally { busy.value = false }
 }
 async function publishVersion() {
@@ -708,8 +745,7 @@ function handleMenuSelect(key: string) {
     case 'governance:versions': void openVersionDialog(); break
     case 'governance:audit': void openAuditDialog(); break
     case 'governance:submit': void submitForReview(); break
-    case 'governance:approve': void reviewDraft(true); break
-    case 'governance:reject': void reviewDraft(false); break
+    case 'governance:queue': void openReviewQueue(); break
   }
 }
 onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale)||'zh-CN'; void verifySession() })
@@ -737,8 +773,7 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
           <el-menu-item index="governance:versions" :disabled="!activeOntologyId">{{ t('versions') }}</el-menu-item>
           <el-menu-item index="governance:audit" :disabled="!activeOntologyId">{{ t('auditTimeline') }}</el-menu-item>
           <el-menu-item v-if="['ADMIN','MODELER'].includes(currentRole)" index="governance:submit" :disabled="!activeOntologyId || !['DRAFT','REJECTED'].includes(workflow.status)">{{ t('submitReview') }}</el-menu-item>
-          <el-menu-item v-if="['ADMIN','REVIEWER'].includes(currentRole) && workflow.status === 'IN_REVIEW'" index="governance:approve">{{ t('approve') }}</el-menu-item>
-          <el-menu-item v-if="['ADMIN','REVIEWER'].includes(currentRole) && workflow.status === 'IN_REVIEW'" index="governance:reject">{{ t('reject') }}</el-menu-item>
+          <el-menu-item v-if="['ADMIN','REVIEWER'].includes(currentRole)" index="governance:queue">{{ t('pendingReviews') }}</el-menu-item>
         </el-sub-menu>
       </el-menu>
       <div class="top-actions">
@@ -1024,6 +1059,40 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
       </el-table>
       <el-alert class="admin-security-note" :title="t('adminSelfProtection')" type="info" :closable="false" />
       <template #footer><el-button @click="adminDialog = false">{{ t('close') }}</el-button></template>
+    </el-dialog>
+    <el-dialog v-model="reviewQueueDialog" :title="t('pendingReviews')" width="860px">
+      <el-table :data="reviewQueue" size="small" max-height="520">
+        <el-table-column prop="ontology.name" :label="t('ontologyName')" min-width="180" />
+        <el-table-column :label="t('workflowIN_REVIEW')" width="120">
+          <template #default><el-tag type="warning">{{ t('workflowIN_REVIEW') }}</el-tag></template>
+        </el-table-column>
+        <el-table-column :label="t('submittedAtLabel')" min-width="190">
+          <template #default="{ row }">{{ row.workflow.submittedAt ? new Date(row.workflow.submittedAt).toLocaleString() : '—' }}</template>
+        </el-table-column>
+        <el-table-column :label="t('actions')" width="110" fixed="right">
+          <template #default="{ row }"><el-button link type="primary" @click="openReviewDialog(row)">{{ t('reviewAction') }}</el-button></template>
+        </el-table-column>
+      </el-table>
+      <el-empty v-if="!reviewQueue.length" :description="t('noPendingReviews')" />
+      <template #footer><el-button @click="reviewQueueDialog = false">{{ t('close') }}</el-button></template>
+    </el-dialog>
+    <el-dialog v-model="reviewDialog" :title="t('reviewAction')" width="520px" :close-on-click-modal="false">
+      <div v-if="reviewTarget" class="review-target-name">{{ reviewTarget.ontology.name }}</div>
+      <el-form label-position="top">
+        <el-form-item :label="t('reviewDecision')">
+          <el-radio-group v-model="reviewDecision">
+            <el-radio value="APPROVED">{{ t('approveOption') }}</el-radio>
+            <el-radio value="REJECTED">{{ t('rejectOption') }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item :label="t('reviewCommentLabel')" required>
+          <el-input v-model="reviewComment" type="textarea" :rows="4" maxlength="2000" show-word-limit />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reviewDialog = false">{{ t('cancel') }}</el-button>
+        <el-button type="primary" :loading="busy" :disabled="!reviewComment.trim()" @click="submitReviewDecision">{{ t('confirm') }}</el-button>
+      </template>
     </el-dialog>
     <el-dialog v-model="auditDialog" :title="t('auditTimeline')" width="760px">
       <el-table :data="auditEvents" size="small" max-height="480">
