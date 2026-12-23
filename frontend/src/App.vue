@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { messages, type Locale } from './i18n'
-import { VueFlow, MarkerType, useVueFlow, type Node, type Edge } from '@vue-flow/core'
+import { VueFlow, MarkerType, Handle, Position, useVueFlow, type Node, type Edge } from '@vue-flow/core'
+import { NodeResizer } from '@vue-flow/node-resizer'
+import '@vue-flow/node-resizer/dist/style.css'
 import type { Connection, NodeMouseEvent } from '@vue-flow/core'
 
 type AdminUser = { username: string; role: string; enabled: boolean }
@@ -44,6 +46,9 @@ const errorMessage = ref('')
 const selected = ref<{ type: 'class' | 'property'; id: string } | null>(null)
 const dialog = ref<'class' | 'property' | null>(null)
 const dialogVisible = ref(false)
+const relationDialogVisible = ref(false)
+const editingRelationId = ref('')
+const draftRelationLabel = ref('')
 const validationDialog = ref(false)
 const constraintDialog = ref(false)
 const draftConstraint = ref({ label: '', localName: '', kind: 'REQUIRED' as ConstraintKind, severity: 'VIOLATION' as 'INFO' | 'WARNING' | 'VIOLATION', parameter: '', message: '' })
@@ -94,7 +99,7 @@ const availableConstraintKinds = computed<ConstraintKind[]>(() => {
   if (selectedProperty.value?.kind === 'DATATYPE') common.push('DATATYPE')
   return common
 })
-type CanvasPosition = { x: number; y: number }
+type CanvasPosition = { x: number; y: number; width?: number; height?: number }
 const canvasPositions = ref<Record<string, CanvasPosition>>({})
 const { fitView } = useVueFlow()
 const canvasStorageKey = (ontologyId: string) => `ostudio-canvas-layout:${ontologyId}`
@@ -111,17 +116,51 @@ function saveCanvasLayout() {
   localStorage.setItem(canvasStorageKey(activeOntologyId.value), JSON.stringify(canvasPositions.value))
 }
 function onNodeDragStop(event: { node: Node }) {
+  const previous = canvasPositions.value[event.node.id]
   canvasPositions.value = {
     ...canvasPositions.value,
-    [event.node.id]: { x: event.node.position.x, y: event.node.position.y }
+    [event.node.id]: { ...previous, x: event.node.position.x, y: event.node.position.y }
   }
   saveCanvasLayout()
 }
-const nodes = computed<Node[]>(() => model.value.classes.map((c, i) => ({
-  id: c.id, type: 'default',
-  position: canvasPositions.value[c.id] ?? { x: 90 + (i % 3) * 270, y: 90 + Math.floor(i / 3) * 190 },
-  data: { label: c.label, uri: c.uri, selected: selected.value?.type === 'class' && selected.value.id === c.id }
-})))
+function onNodeResizeEnd(id: string, event: { params: { width: number; height: number } }) {
+  const previous = canvasPositions.value[id] ?? { x: 90, y: 90 }
+  canvasPositions.value = {
+    ...canvasPositions.value,
+    [id]: { ...previous, width: event.params.width, height: event.params.height }
+  }
+  saveCanvasLayout()
+}
+const nodes = computed<Node[]>({
+  get: () => model.value.classes.map((c, i) => {
+    const saved = canvasPositions.value[c.id]
+    const width = saved?.width ?? 220
+    const height = saved?.height ?? 100
+    return {
+      id: c.id, type: 'default',
+      position: saved ?? { x: 90 + (i % 3) * 270, y: 90 + Math.floor(i / 3) * 190 },
+      style: { width: `${width}px`, height: `${height}px` },
+      data: { label: c.label, uri: c.uri, selected: selected.value?.type === 'class' && selected.value.id === c.id }
+    }
+  }),
+  set: updated => {
+    const next = { ...canvasPositions.value }
+    for (const node of updated) {
+      const previous = next[node.id] ?? { x: node.position.x, y: node.position.y }
+      const width = Number.parseFloat(String(node.style?.width ?? ''))
+      const height = Number.parseFloat(String(node.style?.height ?? ''))
+      next[node.id] = {
+        ...previous,
+        x: node.position.x,
+        y: node.position.y,
+        ...(Number.isFinite(width) ? { width } : {}),
+        ...(Number.isFinite(height) ? { height } : {})
+      }
+    }
+    canvasPositions.value = next
+    saveCanvasLayout()
+  }
+})
 const edges = computed<Edge[]>(() => {
   const objectEdges: Edge[] = model.value.properties.filter(p => p.kind === 'OBJECT').map(p => ({
     id: p.id,
@@ -386,24 +425,20 @@ function applyHierarchicalLayout() {
   const next: Record<string, CanvasPosition> = {}
   for (const [depth, items] of levels) {
     items.forEach((item, index) => {
-      next[item.id] = { x: 90 + depth * 300, y: 80 + index * 180 }
+      next[item.id] = { ...canvasPositions.value[item.id], x: 90 + depth * 300, y: 80 + index * 180 }
     })
   }
   canvasPositions.value = next
   saveCanvasLayout()
 }
-function createRelationFromConnection(connection: Connection) {
+async function createRelationFromConnection(connection: Connection) {
   if (!['ADMIN', 'MODELER'].includes(currentRole.value)) return
-  if (!connection.source || !connection.target) return
+  if (!connection.source || !connection.target || connection.source === connection.target) return
   const source = model.value.classes.find(item => item.id === connection.source)
   const target = model.value.classes.find(item => item.id === connection.target)
   if (!source || !target) return
 
-  const suggested = `${localName(source.uri)}To${localName(target.uri)}`
-  const label = window.prompt(t('relationLabelPrompt'), suggested)
-  if (label === null || !label.trim()) return
-
-  const baseLocalName = label.trim().replace(/\s+/g, '')
+  const baseLocalName = `${localName(source.uri)}To${localName(target.uri)}`
   let local = baseLocalName
   let suffix = 2
   while (model.value.properties.some(item => item.uri === makeUri(local))) {
@@ -412,7 +447,7 @@ function createRelationFromConnection(connection: Connection) {
   const relation: OntologyProperty = {
     id: newId(),
     uri: makeUri(local),
-    label: label.trim(),
+    label: `${source.label}关联${target.label}`,
     comment: '',
     kind: 'OBJECT',
     domainUri: source.uri,
@@ -424,9 +459,31 @@ function createRelationFromConnection(connection: Connection) {
     scope: '',
     examples: []
   }
-  model.value.properties.push(relation)
+  const previousProperties = model.value.properties
+  model.value = { ...model.value, properties: [...previousProperties, relation] }
   selected.value = { type: 'property', id: relation.id }
-  void saveModel()
+  if (!await saveModel()) {
+    model.value = { ...model.value, properties: previousProperties }
+    selected.value = null
+  }
+}
+function openRelationEditor(event: { edge: Edge }) {
+  if (!['ADMIN', 'MODELER'].includes(currentRole.value) || event.edge.id.startsWith('subclass:')) return
+  const relation = model.value.properties.find(item => item.id === event.edge.id && item.kind === 'OBJECT')
+  if (!relation) return
+  editingRelationId.value = relation.id
+  draftRelationLabel.value = relation.label
+  selected.value = { type: 'property', id: relation.id }
+  relationDialogVisible.value = true
+}
+async function saveRelationLabel() {
+  const relation = model.value.properties.find(item => item.id === editingRelationId.value)
+  const label = draftRelationLabel.value.trim()
+  if (!relation || !label) return
+  const previous = relation.label
+  relation.label = label
+  if (await saveModel()) relationDialogVisible.value = false
+  else relation.label = previous
 }
 function selectProperty(id: string) { selected.value = { type: 'property', id } }
 function removeSelected() {
@@ -743,8 +800,13 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
           <div class="toolbar-actions"><el-button size="small" plain :disabled="!model.classes.length" @click="applyHierarchicalLayout">{{ t('hierarchicalLayout') }}</el-button><el-tag effect="plain">{{ model.classes.length }} {{ t('classes') }}</el-tag><el-tag effect="plain">{{ model.properties.length }} {{ t('properties') }}</el-tag></div>
         </div>
         <div v-if="!activeOntologyId" class="canvas-empty"><div class="empty-glyph">◇</div><strong>{{ t('createOrSelect') }}</strong><p>{{ t('canvasEmpty') }}</p></div>
-        <VueFlow v-else :nodes="nodes" :edges="edges" fit-view-on-init class="ontology-flow" @node-click="selectNode" @edge-click="selectEdge" @node-drag-stop="onNodeDragStop" @connect="createRelationFromConnection">
-          <template #node-default="{ data }"><div class="concept-node" :class="{ 'node-selected': data.selected }"><span class="node-icon">◇</span><strong>{{ data.label }}</strong><small>owl:Class</small></div></template>
+        <VueFlow v-else v-model:nodes="nodes" :edges="edges" fit-view-on-init class="ontology-flow" @node-click="selectNode" @edge-click="selectEdge" @edge-double-click="openRelationEditor" @node-drag-stop="onNodeDragStop" @connect="createRelationFromConnection">
+          <template #node-default="{ data, id }">
+            <NodeResizer :is-visible="data.selected" :min-width="220" :min-height="100" :max-width="640" :max-height="420" color="#547eae" @resize-end="onNodeResizeEnd(id, $event)" />
+            <Handle type="target" :position="Position.Left" />
+            <Handle type="source" :position="Position.Right" />
+            <div class="concept-node" :class="{ 'node-selected': data.selected }"><span class="node-icon">◇</span><strong>{{ data.label }}</strong><small>owl:Class</small></div>
+          </template>
           <template #edge-label="{ label }"><span class="edge-label">{{ label }}</span></template>
         </VueFlow>
       </main>
@@ -900,6 +962,17 @@ onMounted(() => { locale.value=(localStorage.getItem('ostudio-locale') as Locale
         </div>
       </div>
       <template #footer><el-button @click="dependencyDialog = false">{{ t('close') }}</el-button></template>
+    </el-dialog>
+    <el-dialog v-model="relationDialogVisible" :title="t('editRelation')" width="480px">
+      <el-form label-position="top" @submit.prevent="saveRelationLabel">
+        <el-form-item :label="t('relationName')" required>
+          <el-input v-model="draftRelationLabel" maxlength="160" @keyup.enter="saveRelationLabel" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="relationDialogVisible = false">{{ t('cancel') }}</el-button>
+        <el-button type="primary" :disabled="!draftRelationLabel.trim() || busy" :loading="busy" @click="saveRelationLabel">{{ t('save') }}</el-button>
+      </template>
     </el-dialog>
     <el-dialog v-model="semanticViewDialog" :title="t('semanticView')" width="900px">
       <div v-loading="semanticViewLoading">
