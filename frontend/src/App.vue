@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { messages, type Locale } from './i18n'
-import { VueFlow, MarkerType, type Node, type Edge } from '@vue-flow/core'
+import { VueFlow, MarkerType, useVueFlow, type Node, type Edge } from '@vue-flow/core'
 import type { Connection, NodeMouseEvent } from '@vue-flow/core'
 
 type AdminUser = { username: string; role: string; enabled: boolean }
@@ -96,6 +96,7 @@ const availableConstraintKinds = computed<ConstraintKind[]>(() => {
 })
 type CanvasPosition = { x: number; y: number }
 const canvasPositions = ref<Record<string, CanvasPosition>>({})
+const { fitView } = useVueFlow()
 const canvasStorageKey = (ontologyId: string) => `ostudio-canvas-layout:${ontologyId}`
 function loadCanvasLayout(ontologyId: string) {
   try {
@@ -306,8 +307,12 @@ async function addClass() {
   const item: OntologyClass = { id: newId(), uri, label, comment: draftClass.value.comment, superClassUri: null, definition: '', synonyms: [], scope: '', examples: [] }
   model.value = { ...model.value, classes: [...previousClasses, item] }
   selected.value = { type: 'class', id: item.id }
-  if (await saveModel()) { dialogVisible.value = false; dialog.value = null }
-  else { model.value = { ...model.value, classes: previousClasses }; selected.value = previousSelected }
+  if (await saveModel()) {
+    dialogVisible.value = false
+    dialog.value = null
+    await nextTick()
+    await fitView({ padding: 0.2, duration: 300 })
+  } else { model.value = { ...model.value, classes: previousClasses }; selected.value = previousSelected }
 }
 function openPropertyDialog() {
   if (model.value.classes.length < 1) { setError(t('createClassFirst')); return }
