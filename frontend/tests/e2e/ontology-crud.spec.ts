@@ -121,6 +121,13 @@ test.describe('Ontology CRUD workflow', () => {
     expect((await relationCreate).ok()).toBeTruthy();
     await expect(page.locator('.edge-label')).toContainText('具有申报');
 
+    // Selecting either endpoint class must show its associated object property.
+    const relationRow = page.locator('.element-list .element-row').filter({ hasText: '具有申报' });
+    await page.locator('.element-list .element-row').filter({ hasText: className }).click();
+    await expect(relationRow).toBeVisible();
+    await page.locator('.element-list .element-row').filter({ hasText: secondClassName }).click();
+    await expect(relationRow).toBeVisible();
+
     page.once('dialog', dialog => dialog.accept('申报'));
     const relationRename = page.waitForResponse(response =>
       response.url().includes(`/api/ontologies/${createdOntology.id}/model`) &&
