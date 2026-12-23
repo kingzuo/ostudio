@@ -345,6 +345,15 @@ LLM 语义补全（业务名称、定义、候选关系）
 
 **重要规则**：关系方向、基数、传递性、对称性等语义属性属于高风险决策。数据库 FK 只能作为结构证据，不能自动确定业务关系的名称和语义方向。
 
+### 6.4.1 UOM V1 单继承硬约束
+
+当前 UOM V1 的 OntologyClass 只有一个 superClassUri，明确采用单继承。生成器不得输出多个父类，也不得通过扩展候选 JSON 绕过 UOM 限制。
+
+- 每个 Class 最多保留一个 superclass 候选；没有充分证据时 superClassUri 为空。
+- 若模型提出多个互相竞争的父类，全部保留为候选证据并标记 NEEDS_REVIEW，不得静默择一，也不得写入多个父类。
+- 确定性校验必须检查父类 URI 存在、不能指向自身、不能形成继承环，并检查候选层级与当前 UOM 语义是否冲突。
+- Phase 1 只接受符合单继承约束的 ChangeSet。多重继承属于未来 UOM Schema Migration，必须同步评估编辑器、层次校验、RDF 导入导出和历史快照兼容性，不属于本 MVP。
+
 ### 6.5 阶段 4：层次与语义类型推断
 
 参考 OntoEKG 的 Extraction / Entailment 分阶段方式，独立执行：
@@ -404,6 +413,26 @@ Draft Assembler 必须使用现有 UOM 领域模型和校验服务，禁止维�
 
 语义检查结果是审阅建议，不可代替确定性校验或人工批准。
 
+### 6.9 UOM V1 映射边界与生成规则
+
+生成器必须按现有 UOM 字段组装候选，不得创造看似合法但当前模型无法持久化的字段。下表是 Phase 1 的最小映射契约；候选 JSON 中的推断信息可以暂存，但应用到 Draft 前必须投影为当前 UOM 支持的字段。
+
+| 候选类型/字段 | 当前 UOM 目标字段 | 证据要求 | 自动建议边界 |
+|---|---|---|---|
+| Class 名称 | OntologyClass.label | 至少一个术语出现位置或明确业务定义 | 可建议；最终由审核者确认 |
+| Class 描述/定义 | comment / definition | 原文定义或可定位的多句上下文 | 可生成候选，不得把模型推断伪装成原文 |
+| Class 别名 | synonyms | 文档中的别称、缩写或人工确认 | 可建议，冲突时 NEEDS_REVIEW |
+| Class 适用范围 | scope | 明确适用条件或业务边界 | 证据不足保持空值 |
+| Class 示例 | examples | 来源中的实例或人工提供的例子 | 不得虚构真实业务实例 |
+| Class 父类 | superClassUri | 明确分类依据及父类定义 | 单继承；多候选必须 NEEDS_REVIEW |
+| Property 类型 | DATATYPE / OBJECT | 定义、字段类型或关系端点证据 | 类型冲突必须人工审核 |
+| Property 名称/定义/别名 | label / definition / synonyms / comment | 术语或属性语义原文 | 可建议，不得仅凭字段名生成确定定义 |
+| Property Domain / Range | domainUri / rangeUri | 业务上下文、明确关系语句；FK 仅为辅助证据 | 不得仅凭 FK 自动确认业务语义 |
+| Property inverse / OWL characteristics | 当前 UOM 对应属性字段 | 明确、可追溯的语义证据 | 无证据保持未知；不得由常见模式臆造 |
+| Constraint | OntologyConstraint 当前字段 | 明确的目标类、目标属性和约束语义 | 仅映射 V1 支持的 kind；跨属性表达式、SPARQL 约束和业务规则不得伪装成 UOM Constraint V1 |
+
+Constraint V1 仅支持 REQUIRED、MIN_COUNT、MAX_COUNT、DATATYPE、CLASS、PATTERN、MIN_LENGTH、MAX_LENGTH、MIN_INCLUSIVE、MAX_INCLUSIVE，且必须明确 targetClassUri 与 targetPropertyUri。无法映射到这些字段的复杂规则进入待确认事项或未来 Rule Model，不得写入 Constraint V1。基数、必填性、唯一性及 OWL characteristics 没有明确证据时保持 UNKNOWN。
+
 ## 7. 证据、置信度与来源治理
 
 ### 7.1 来源类型建议
@@ -418,6 +447,18 @@ Draft Assembler 必须使用现有 UOM 领域模型和校验服务，禁止维�
 - 原文片段/结构化事实（按权限控制保存）。
 - 证据与候选元素之间的关系（EXPLICIT、SUPPORTS、CONTRADICTS、DERIVED_FROM）。
 - 提取时间、解析器版本。
+
+### 7.4 原始文件、证据片段与访问控制
+
+PostgreSQL 不承担大型原始文档或全文内容仓库的职责。建议采用受控对象存储保存原始文件和必要的解析产物，数据库只保存元数据、内容哈希、对象引用、版本、租户/工作空间归属、访问策略和保留状态。对象存储必须使用私有桶/私有容器，不向浏览器或模型服务暴露永久公开 URL。
+
+- SourceAsset 保存文件名、媒体类型、大小、SHA-256、上传者、工作空间、版本、对象存储 key、访问策略和保留期限。
+- SourceDocument.extractedTextRef 指向受控解析产物；Evidence 只保存完成审阅所需的最小片段、页码/段落/JSONPath/表字段定位及其哈希，不复制整份原文。
+- 读取证据或原始文件时必须重新执行当前用户的工作空间权限检查；不能因为生成任务曾经有权访问，就永久授予证据访问权。
+- 删除源文件、撤销授权或到达保留期限时，按策略删除原始文件和可重建的全文解析产物；保留必要的审计元数据与哈希，但不得继续展示已失去授权的原文片段。
+- 若法律保全或审计策略要求保留，必须记录保留依据、期限和授权主体；删除操作应形成审计事件。
+- 模型调用前重新校验数据分类、脱敏策略和供应商允许范围。默认不把原始文件整体发送给外部模型，只发送完成当前步骤所需的最小文本片段。
+- Phase 1 仅支持 Markdown 与纯文本输入，先把解析、分段和定位契约做稳定；PDF/DOCX 解析放入后续阶段，避免 MVP 同时引入复杂文件解析与语义生成两类不确定性。
 
 ### 7.3 置信度策略
 
@@ -457,6 +498,19 @@ Draft Assembler 必须使用现有 UOM 领域模型和校验服务，禁止维�
 - 操作：接受、编辑后接受、拒绝、合并到已有概念、标记待确认、批量处理。
 
 批量接受只对通过结构验证、无高风险冲突且证据达到策略门槛的低风险项目开放。高风险项必须逐项确认。
+
+### 8.5 AI Proposal Review 与正式本体发布审核必须分离
+
+本方案中的 Candidate/ChangeSet 审核是生成域内的提案审核，不是现有 Ontology Workflow 的 APPROVED。两者作用不同，不能共用一个含义模糊的 APPROVED 状态。
+
+1. AI Review 决策只决定某个 ChangeSet 是否允许应用到可编辑 UOM Draft；它不批准发布，也不创建不可变版本。
+2. apply-to-draft 必须检查调用者权限、目标 Workspace 当前状态为 DRAFT、ChangeSet 尚未应用、baseVersion/optimistic-lock version 与当前版本一致，并在一个数据库事务中完成 UOM 校验和 Draft 更新。
+3. 若 Workspace 处于 IN_REVIEW 或其他非 DRAFT 状态，拒绝应用并返回明确的状态冲突；不得因 AI 审核通过而自动重置或绕过现有 Workflow。
+4. 若生成期间 Draft 已变化，应用时返回版本冲突。系统应基于最新 Draft 重新执行 alignment 并生成新的 ChangeSet，不能覆盖他人的修改或把旧 ChangeSet 强行 rebase。
+5. 应用成功后，工作空间仍处于 DRAFT；用户必须继续使用现有 submit → IN_REVIEW → APPROVED → publish 流程。只有正式 Workflow 的审核批准才能允许发布。
+6. ChangeSet 被拒绝、取消、过期或应用冲突时，保留决策、操作者、时间、原因、候选和证据审计；不得静默清理。
+
+建议将状态明确区分为 GenerationJob 状态、Candidate/ChangeSet 审核状态和现有 Ontology Workflow 状态，避免用同一状态字段表达三个生命周期。
 
 ### 8.4 关系审核交互
 
@@ -510,6 +564,17 @@ Draft Assembler 必须使用现有 UOM 领域模型和校验服务，禁止维�
 
 所有写接口必须执行 RBAC、任务归属、基线版本和状态校验。apply-to-draft 只能修改可编辑 Draft，之后仍走现有 Review / Publish 流程。
 
+### 10.1 任务可靠性与 API 契约补充
+
+- 创建任务支持 Idempotency-Key；相同用户、工作空间和 key 的重复请求返回同一任务，不重复启动模型调用。
+- 候选、证据和变更集列表使用稳定排序与游标/页码分页；响应包含 total/nextCursor 或等价分页元数据，排序键必须包含稳定 ID，避免翻页重复或遗漏。
+- 阶段级重试与整任务重跑分开：阶段重试复用已成功且输入哈希未变化的中间产物；整任务重跑创建新的 attempt，保留原任务、失败原因和产物关联。
+- 任务状态事件至少包含 jobId、attempt、stage、status、progress、occurredAt、errorCode、retryable；客户端断线后可通过查询接口恢复状态，不依赖长连接存活。
+- 定义统一错误码类别：VALIDATION_ERROR、SOURCE_ACCESS_DENIED、SOURCE_NOT_FOUND、MODEL_TIMEOUT、MODEL_RATE_LIMITED、MODEL_OUTPUT_INVALID、BASE_VERSION_CONFLICT、WORKSPACE_NOT_DRAFT、CANCELLED、INTERNAL_ERROR；错误响应标明 retryable 与可供用户理解的摘要，不泄露密钥或原始敏感内容。
+- 设置整任务超时、单阶段超时、模型调用超时、最大重试次数、Token/成本预算、并发任务上限和每工作空间配额；达到预算时进入可解释的 FAILED 或 NEEDS_ATTENTION 状态，不无限重试。
+- 候选/证据/ChangeSet 写入以 jobId + attempt + candidateId 等稳定键保证幂等；apply-to-draft 另设一次性应用标识，并在事务中防止重复应用。
+- 取消任务应协作式停止后续阶段；已经完成的中间产物保留并标记状态，不把取消误报为失败。
+
 ## 11. Prompt 与模型编排
 
 不使用一个超长 Prompt 完成整套本体生成。按任务拆分 Prompt，并强制结构化输出。
@@ -558,7 +623,8 @@ Draft Assembler 必须使用现有 UOM 领域模型和校验服务，禁止维�
 
 ### Phase 1：Top-down 文档生成 MVP（优先级最高）
 
-- 输入业务描述和 Markdown/PDF/DOCX 文档。
+- 输入业务描述和 Markdown/纯文本文件；PDF/DOCX 延后到解析适配器成熟后。
+
 - 文档解析和证据定位。
 - 术语/概念/属性抽取。
 - 关系候选生成与层次推断。
@@ -604,6 +670,23 @@ Draft Assembler 必须使用现有 UOM 领域模型和校验服务，禁止维�
 8. **可复现性**：同一输入快照、生成器版本和参数能定位对应生成记录。
 
 建议先建立税务管理等真实业务领域的标注集作为试点；不要用单一演示 Prompt 的效果代替系统性验收。
+
+### 14.1 Phase 1 Gold Benchmark 与可执行验收门槛
+
+Phase 1 建立固定、版本化的领域标注集（Gold Set），至少覆盖一组真实业务材料及其人工标注的 Concepts、Properties、Relationships、Definitions、Evidence Locators。标注集需记录材料版本、标注规范、标注者和争议裁决结果；评估时固定输入快照和生成配置。
+
+评估口径必须分开报告：
+
+1. 候选召回率：Gold 中应识别的概念/属性/关系有多少进入候选集，衡量漏检。
+2. 审核后准确率：被审核接受并应用到 Draft 的元素中，有多少符合 Gold 语义，衡量错误接受。
+3. 关系质量：Domain、Range、方向、关系标签分别计分，不以单一关系 F1 掩盖端点或方向错误。
+4. 证据定位准确率：证据是否真实存在、是否支持候选、页码/段落/字段定位是否正确。
+5. 结构有效率：ChangeSet 通过确定性 UOM 校验的比例；这是硬门槛，目标为 100%，任何结构非法项不得应用。
+6. 人工节省：由领域专家对同一范围任务分别执行纯手工建模与 AI 生成后审核，记录有效工作时间和返工时间，报告中位数及样本量。
+
+首轮试点建议至少双人独立标注并对分歧裁决。先建立基线再设定模型质量阈值，不在没有标注数据时虚构 Precision/Recall 承诺。高风险关系端点、继承、基数、约束和 OWL characteristics 不允许仅凭分数自动接受；结构有效率未达 100% 时不得进入应用 Draft 阶段。
+
+Phase 1 输入范围收敛为业务描述 + Markdown/纯文本文件。PDF、DOCX、数据库连接和数据样例推迟到后续阶段，分别验收解析质量、权限和数据治理。
 
 ## 15. 主要风险与应对
 
