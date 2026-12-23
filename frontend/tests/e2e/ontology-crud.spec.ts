@@ -152,8 +152,21 @@ test.describe('Ontology CRUD workflow', () => {
       ).toString('base64') } }
     );
     expect(modelResponse.ok()).toBeTruthy();
-    const model = await modelResponse.json() as { classes: Array<{ label: string }> };
+    const model = await modelResponse.json() as {
+      classes: Array<{ id: string; label: string }>;
+      properties: Array<{ label: string }>;
+    };
     expect(model.classes.some(item => item.label === className)).toBeTruthy();
+    expect(model.properties.some(item => item.label === relationName)).toBeTruthy();
+    const savedCanvasLayout = await page.evaluate(
+      key => localStorage.getItem(key),
+      `ostudio-canvas-layout:${createdOntology.id}`
+    );
+    expect(savedCanvasLayout).toBeTruthy();
+    const parsedCanvasLayout = JSON.parse(savedCanvasLayout!) as Record<string, { width?: number; height?: number }>;
+    const resizedClass = model.classes.find(item => item.label === secondClassName);
+    expect(resizedClass).toBeTruthy();
+    expect(parsedCanvasLayout[resizedClass!.id]?.width).toBeGreaterThan(initialFrameBox!.width + 30);
 
     // Select the class and remove it through the inspector.
     await page.locator('.element-row').filter({ hasText: className }).click();
