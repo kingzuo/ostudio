@@ -75,3 +75,20 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+
+/* Keep relation arrowheads visible at target node boundaries. The edge pane
+   is layered above node cards so the closed marker is not painted underneath
+   the target card; edge paths terminate at the node handle, not through it. */
+.ontology-flow .vue-flow__edges {
+  position: relative;
+  z-index: 5;
+  overflow: visible;
+}
+.ontology-flow .vue-flow__edges svg {
+  overflow: visible;
+}
+.ontology-flow .vue-flow__nodes {
+  position: relative;
+  z-index: 4;
+}
