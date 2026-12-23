@@ -171,12 +171,18 @@ function onNodeDragStop(event: { node: Node }) {
   }
   saveCanvasLayout()
 }
-const nodes = computed<Node[]>(() => model.value.classes.map((c, i) => ({
+const nodes = computed<Node[]>(() => {
+  // Keep larger ontologies wider instead of stacking them into a very tall
+  // three-column graph. This preserves a usable fit-view zoom and physical
+  // connection-handle hit area as the class count grows.
+  const columns = Math.min(5, Math.max(3, Math.ceil(Math.sqrt(model.value.classes.length))))
+  return model.value.classes.map((c, i) => ({
   id: c.id, type: 'default',
-  position: canvasPositions.value[c.id] ?? { x: 90 + (i % 3) * 270, y: 90 + Math.floor(i / 3) * 190 },
+  position: canvasPositions.value[c.id] ?? { x: 90 + (i % columns) * 270, y: 90 + Math.floor(i / columns) * 190 },
   style: { width: `${(canvasSizes.value[c.id]?.width ?? 220) + 20}px`, height: `${(canvasSizes.value[c.id]?.height ?? 92) + 20}px` },
   data: { label: c.label, uri: c.uri, width: canvasSizes.value[c.id]?.width ?? 220, height: canvasSizes.value[c.id]?.height ?? 92, selected: selected.value?.type === 'class' && selected.value.id === c.id }
-})))
+  }))
+})
 const edges = computed<Edge[]>(() => {
   const objectEdges: Edge[] = model.value.properties.filter(p => p.kind === 'OBJECT').map(p => ({
     id: p.id,
