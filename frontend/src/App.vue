@@ -160,7 +160,9 @@ const edges = computed<Edge[]>(() => {
     source: model.value.classes.find(c => c.uri === p.domainUri)?.id ?? '',
     target: model.value.classes.find(c => c.uri === p.rangeUri)?.id ?? '',
     label: p.label, type: 'smoothstep', animated: false,
-    markerEnd: { type: MarkerType.ArrowClosed, color: '#6687ad', width: 18, height: 18 },
+    // Keep the arrowhead large enough to remain visually distinct at the target handle.
+    markerEnd: { type: MarkerType.ArrowClosed, color: '#6687ad', width: 22, height: 22, markerUnits: 'userSpaceOnUse' },
+    zIndex: 10,
     style: { stroke: '#6687ad', strokeWidth: 1.8 },
     labelStyle: { fill: '#53677f', fontSize: '11px', fontWeight: 600 },
     labelBgStyle: { fill: '#ffffff', fillOpacity: 0.9 }
