@@ -85,19 +85,30 @@ test.describe('Ontology CRUD workflow', () => {
 
     // Resize a class card and verify that its outer Vue Flow node follows it.
     const resizableFrame = page.locator('.vue-flow__node-default').filter({ hasText: className });
-    const resizeHandle = resizableFrame.locator('.node-resize-handle');
+    await resizableFrame.click({ position: { x: 45, y: 35 } });
+    const resizeHandles = resizableFrame.locator('.node-resize-handle');
+    await expect(resizeHandles).toHaveCount(8);
     const beforeResize = await resizableFrame.boundingBox();
     expect(beforeResize).not.toBeNull();
+    const resizeHandle = resizableFrame.locator('[data-resize-handle="se"]');
     const resizeBox = await resizeHandle.boundingBox();
     expect(resizeBox).not.toBeNull();
     await page.mouse.move(resizeBox!.x + resizeBox!.width / 2, resizeBox!.y + resizeBox!.height / 2);
     await page.mouse.down();
-    await page.mouse.move(resizeBox!.x + resizeBox!.width / 2 + 70, resizeBox!.y + resizeBox!.height / 2 + 35);
+    await page.mouse.move(resizeBox!.x + resizeBox!.width / 2 + 70, resizeBox!.y + resizeBox!.height / 2 + 35, { steps: 5 });
     await page.mouse.up();
     const afterResize = await resizableFrame.boundingBox();
     expect(afterResize).not.toBeNull();
     expect(afterResize!.width).toBeGreaterThan(beforeResize!.width + 40);
     expect(afterResize!.height).toBeGreaterThan(beforeResize!.height + 15);
+
+    // Layout dimensions must survive a browser reload.
+    await page.reload();
+    const reloadedFrame = page.locator('.vue-flow__node-default').filter({ hasText: className });
+    await expect(reloadedFrame).toBeVisible();
+    await expect.poll(async () => (await reloadedFrame.boundingBox())?.width ?? 0).toBeGreaterThan(afterResize!.width - 3);
+    await reloadedFrame.click({ position: { x: 45, y: 35 } });
+    await expect(reloadedFrame.locator('.node-resize-handle')).toHaveCount(8);
 
     // Drag a relationship from the first class to the second, then rename it
     // by double-clicking the edge. Both operations must persist to the UOM model.
@@ -109,16 +120,21 @@ test.describe('Ontology CRUD workflow', () => {
     const targetBox = await targetHandle.boundingBox();
     expect(sourceBox).not.toBeNull();
     expect(targetBox).not.toBeNull();
-    page.once('dialog', dialog => dialog.accept('具有申报'));
-    const relationCreate = page.waitForResponse(response =>
-      response.url().includes(`/api/ontologies/${createdOntology.id}/model`) &&
-      response.request().method() === 'PUT'
-    );
     await page.mouse.move(sourceBox!.x + sourceBox!.width / 2, sourceBox!.y + sourceBox!.height / 2);
     await page.mouse.down();
     await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, { steps: 12 });
     await page.mouse.up();
+    const createRelationDialog = page.locator('.el-dialog:visible').last();
+    await expect(createRelationDialog).toBeVisible();
+    await expect(createRelationDialog.locator('input').first()).toHaveValue(/.+/);
+    await createRelationDialog.locator('input').first().fill('具有申报');
+    const relationCreate = page.waitForResponse(response =>
+      response.url().includes(`/api/ontologies/${createdOntology.id}/model`) &&
+      response.request().method() === 'PUT'
+    );
+    await createRelationDialog.getByRole('button', { name: '保存关系' }).click();
     expect((await relationCreate).ok()).toBeTruthy();
+    await expect(createRelationDialog).toBeHidden();
     await expect(page.locator('.edge-label')).toContainText('具有申报');
 
     // Selecting either endpoint class must show its associated object property.
@@ -128,13 +144,17 @@ test.describe('Ontology CRUD workflow', () => {
     await page.locator('.element-list .element-row').filter({ hasText: secondClassName }).click();
     await expect(relationRow).toBeVisible();
 
-    page.once('dialog', dialog => dialog.accept('申报'));
+    await page.locator('.vue-flow__edge-path').first().dblclick();
+    const editRelationDialog = page.locator('.el-dialog:visible').last();
+    await expect(editRelationDialog).toBeVisible();
+    await editRelationDialog.locator('input').first().fill('申报');
     const relationRename = page.waitForResponse(response =>
       response.url().includes(`/api/ontologies/${createdOntology.id}/model`) &&
       response.request().method() === 'PUT'
     );
-    await page.locator('.vue-flow__edge-path').first().dblclick();
+    await editRelationDialog.getByRole('button', { name: '保存关系' }).click();
     expect((await relationRename).ok()).toBeTruthy();
+    await expect(editRelationDialog).toBeHidden();
     await expect(page.locator('.edge-label')).toContainText('申报');
 
     // Verify persistence by reloading the ontology model from the API.
@@ -145,8 +165,17 @@ test.describe('Ontology CRUD workflow', () => {
       ).toString('base64') } }
     );
     expect(modelResponse.ok()).toBeTruthy();
-    const model = await modelResponse.json() as { classes: Array<{ label: string }> };
+    const model = await modelResponse.json() as {
+      classes: Array<{ label: string; uri: string }>;
+      properties: Array<{ label: string; kind: string; domainUri: string; rangeUri: string }>;
+    };
     expect(model.classes.some(item => item.label === className)).toBeTruthy();
+    const persistedSource = model.classes.find(item => item.label === className);
+    const persistedTarget = model.classes.find(item => item.label === secondClassName);
+    expect(persistedSource).toBeTruthy();
+    expect(persistedTarget).toBeTruthy();
+    expect(model.properties.some(item => item.label === '申报' && item.kind === 'OBJECT' &&
+      item.domainUri === persistedSource!.uri && item.rangeUri === persistedTarget!.uri)).toBeTruthy();
 
     // Select the class and remove it through the inspector.
     await page.locator('.element-row').filter({ hasText: className }).click();
