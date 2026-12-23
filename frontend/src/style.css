@@ -72,6 +72,15 @@
 .ontology-flow .concept-node .node-resize-handle.resize-s { left: 75%; top: calc(100% + 10px); cursor: ns-resize; }
 .ontology-flow .concept-node .node-resize-handle.resize-sw { left: -10px; top: calc(100% + 10px); cursor: nesw-resize; }
 .ontology-flow .concept-node .node-resize-handle.resize-w { left: -10px; top: 75%; cursor: ew-resize; }
+.ontology-flow .concept-node .vue-flow__handle.target.vue-flow__handle-top,
+.ontology-flow .concept-node .vue-flow__handle.target.vue-flow__handle-bottom { left: 35%; }
+.ontology-flow .concept-node .vue-flow__handle.source.vue-flow__handle-top,
+.ontology-flow .concept-node .vue-flow__handle.source.vue-flow__handle-bottom { left: 65%; }
+.ontology-flow .concept-node .vue-flow__handle.target.vue-flow__handle-left,
+.ontology-flow .concept-node .vue-flow__handle.target.vue-flow__handle-right { top: 35%; }
+.ontology-flow .concept-node .vue-flow__handle.source.vue-flow__handle-left,
+.ontology-flow .concept-node .vue-flow__handle.source.vue-flow__handle-right { top: 65%; }
+
 .ontology-flow .concept-node .vue-flow__handle {
   /* Keep connection targets easy to grab after fit-view scales a larger graph. */
   /* Vue Flow scales the canvas to fit; compensate with a generous CSS hit target. */
