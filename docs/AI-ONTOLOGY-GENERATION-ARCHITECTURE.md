@@ -1,8 +1,8 @@
-# OStudio AI-Native 本体自动构建平台技术方案 V2.0
+# OStudio AI-Native 本体自动构建平台技术方案 V2.1
 
 > 文档状态：方案评审稿  
-> 版本：V2.0  
-> 日期：2026-12-23  
+> 版本：V2.1  
+> 日期：2026-12-24  
 > 适用仓库：`kingzuo/ostudio`  
 > 基线：`main @ 0b2e5c5b1f8e4f39795915d36a88783c7a816f68`  
 > 本文性质：架构与产品方案，不代表相关功能已经实现。
@@ -78,30 +78,44 @@ README 将其描述为 LLM 驱动的领域本体构建流水线，主要分成�
 
 **OStudio 采纳点**：采用分阶段的文本语义抽取与层次推断流水线；保留每个候选元素的原文证据和推断理由。
 
-### 2.3 nano-ontoprompt — 数据源发现、生成结果管理与审核
+### 2.3 nano-ontoprompt — Palantir Foundry 风格的数据管道与 Ontology Mapping
 
-仓库：[pku-ontology-system/nano-ontoprompt](https://github.com/pku-ontology-system/nano-ontoprompt)
+仓库：[kingzuo/nano-ontoprompt](https://github.com/kingzuo/nano-ontoprompt)
 
-需要特别区分该仓库当前 `main` 与历史原型：
+该仓库 README 明确将项目定位为“借鉴 Palantir Foundry 设计的领域本体构建平台”。本节针对用户提供的仓库及其当前公开代码分析。
 
-- 当前 `main` README 说明它是统一平台 UI，部分模块逐步接入；真实后台、登录和服务端权限尚待模块接入。
-- 当前本体生成模块说明位于 `apps/platform-web/src/modules/ontology-generation/README.md`。
-- 该模块说明明确写出当前没有接后台，数据源、本体和演示页状态保存在浏览器；AI 部分目前使用规则模拟，接真实大模型时替换 `model.ts` 中的 `ai*` 函数。
-- 因此本方案将其视为有价值的交互/领域模型原型和流程参考，不把它描述成已经验证的生产级 AI 后端。
+核心不是单次 LLM 抽取，而是两条构建路径：
 
-该模块公开说明的设计值得借鉴：
+1. **Pipeline Mapping（主路径，V2）**：数据源接入 → Raw Storage → Transform → Curated Dataset → Ontology Mapping → Knowledge Graph。
+2. **Simple LLM Extraction（补充路径，V1）**：上传文档 → 选择领域 Prompt 和模型 → 抽取候选实体、关系并形成知识图谱。
 
-1. 数据源页：选择表，生成普通、时序或动态本体，并展示生成过程。
-2. 本体管理：管理对象类型、属性、链接、动作、分组、接口和值类型。
-3. 生成来源标记：区分手动、AI 起草和本体生成。
-4. AI 起草治理：AI 生成的改动转为提案；对象类型的主键、标题和名称需要人工核对后才能批准。
-5. 关系识别分类：声明主键、声明外键、码表、画像规则、时序识别、大模型补全和推断等不同来源。
-6. 推断关系可确认或驳回；被驳回的关系不参与有效本体关系视图。
-7. 保存前检查、差异比较、分支、提案、逐项审阅和合并。
-8. 数据源结构变化（drift）进入变化流，提示本体维护者处理。
+公开代码中可核验的关键模块包括：
 
-**OStudio 采纳点**：来源分类、证据/置信度、关系确认/驳回、AI 提案、变更比较、Schema Drift 和审核交互。  
-**不照搬点**：其 Foundry 风格的对象类型/动作/接口等资源模型不直接成为 UOM 的强制类型；其当前浏览器本地模拟状态不作为 OStudio 后端实现方案。
+- backend/app/services/v2/pipeline/：可视化 DAG 管道执行与结构化、半结构化、非结构化转换步骤。
+- backend/app/services/v2/mapping/auto_mapper.py：LLM 根据数据集名称、列名、样例行和领域上下文建议 Entity Class、字段属性、类型和主键；LLM 不可用时回退到规则映射。
+- backend/app/services/v2/mapping/mapping_service.py：数据集到对象类型、字段到属性、跨数据集 Link 的映射服务。
+- backend/app/services/v2/curated/quality_service.py：计算完整性、唯一性、类型有效性和综合质量分数。
+- backend/app/services/v2/curated/review_service.py：Curated 数据集进入人工审核，可编辑行数据并批准/拒绝。
+- README 描述的 ReAct Quality Audit：通过工具链检查孤立实体、断裂引用、缺失关系和实体覆盖不足。
+
+值得借鉴：
+
+1. **先建立数据管道，再做本体映射**：原始数据不直接进入 Ontology；先经过解析、标准化、清洗和质量评估，形成可治理的 Curated Dataset。
+2. **按数据形态分流处理**：结构化数据走 Schema/类型推断和清洗；半结构化数据走 JSON/XML 解析；非结构化文档转文本后再由 LLM 或规则提取。
+3. **Mapping 由规则与模型协作**：数据集→候选对象类型、列→候选属性、PK/FK→候选身份与关系；LLM 补充业务语义，确定性算法负责可验证的键匹配、类型检查和值域比较。
+4. **关系发现不只依赖外键**：结合显式 FK、命名模式、主键/备用键、值重叠与规范化匹配；语义模糊时才调用 LLM 辅助关联。
+5. **数据质量与本体质量分开**：Curated Dataset 的完整性、唯一性、有效性是数据准入质量；映射后的实体覆盖、关系完整性、孤立节点和语义冲突是本体质量。
+6. **模型输出先成为建议**：字段映射、关系、Logic 和 Action 均应经过审核，不把 LLM 的 confidence 数字直接视为事实。
+7. **质量审查采用工具调用**：让审查 Agent 调用覆盖率、引用校验、图摘要等确定性工具，形成有证据的问题清单，而不是让模型凭上下文空泛评价整个本体。
+
+边界与补足：
+
+- README 和当前代码是可运行的轻量平台实现参考，但其中部分启发式规则较简单。例如自动 FK 识别和样例行推断不能直接作为企业级语义真值。
+- 代码中的字段映射 confidence 是模型输出/规则回退分值，不等于经过标注集校准的统计概率；OStudio 必须自行建立置信度校准和风险分级。
+- 数据集质量分数不能替代语义正确性；高质量数据也可能被错误映射到业务概念。
+- nano-ontoprompt 的对象/动作/图谱实现不能直接替代 OStudio 的 UOM；其模式只作为生成工作流和映射策略参考。
+
+**OStudio 采纳点**：将 Pipeline Mapping 升级为 AI 本体构建的主生产路径；引入 Raw/Curated 分层、数据质量门禁、自动 Mapping、跨数据集 Link Discovery、Logic/Action 候选发现、ReAct 工具化质量审查，并将所有结果转换为 UOM Proposal。
 
 ### 2.4 参考结论
 
@@ -718,7 +732,7 @@ Phase 1 输入范围收敛为业务描述 + Markdown/纯文本文件。PDF、DOC
 
 1. OntoFlow — [https://github.com/ThutmoseAI/OntoFlow](https://github.com/ThutmoseAI/OntoFlow)，重点参考 README 中的数据摄取、数据资产、本体建模工作流和 AI 辅助配置。
 2. OntoEKG — [https://github.com/LiberAI/OntoEKG](https://github.com/LiberAI/OntoEKG)，重点参考 README 与 notebook 中的 Extraction / Entailment 分阶段本体构建思路。
-3. nano-ontoprompt — [https://github.com/pku-ontology-system/nano-ontoprompt](https://github.com/pku-ontology-system/nano-ontoprompt)，重点参考 `apps/platform-web/src/modules/ontology-generation/README.md`、`api.ts`、`om/model.ts` 中的来源标记、候选关系审核、AI 提案和变更治理设计。注意当前 main 的模块边界和模拟实现说明。
+3. nano-ontoprompt — [https://github.com/kingzuo/nano-ontoprompt](https://github.com/kingzuo/nano-ontoprompt)，重点参考 README_zh.md、backend/app/services/v2/pipeline/、mapping/auto_mapper.py、mapping/mapping_service.py、curated/quality_service.py 和 curated/review_service.py。其 Pipeline Mapping 明确借鉴 Palantir Foundry；需区分当前代码中的启发式映射分值与经校准的置信概率。
 4. OStudio — [https://github.com/kingzuo/ostudio](https://github.com/kingzuo/ostudio)，基于现有 main 分支架构与 UOM 规范。
 
 ---
@@ -726,3 +740,193 @@ Phase 1 输入范围收敛为业务描述 + Markdown/纯文本文件。PDF、DOC
 ## 附录 A：一句话产品定义
 
 **OStudio：以 UOM 为权威语义核心，通过 AI 从业务知识与企业数据中自动发现、生成和演进本体，并通过证据、验证、审核和版本治理，将候选语义转化为企业可复用的正式语义资产。**
+
+
+## 18. V2.1 模型与数据管道架构修订：以 nano-ontoprompt 为主要工程参考
+
+### 18.1 设计结论
+
+V2.0 的生成架构偏重“LLM 多 Agent 从资料中抽取概念”，对 Palantir Foundry 式的数据准备、Curated Dataset 和 Ontology Mapping 描述不足。V2.1 修正为：
+
+- **Palantir Foundry 提供架构思想**：数据接入、转换、治理、Ontology Mapping、业务对象与运行时关联。
+- **nano-ontoprompt 提供可研究的工程路径**：Pipeline DAG、Raw/Curated 数据分层、数据质量报告、自动字段映射、关系推断、审核与质量审查。
+- **EDF 提供领域知识工程方法**：领域范围界定、专家访谈、概念定义、分类层次与关键语义裁决。
+- **OStudio 保持自身语义内核**：Top-down First、UOM 为权威模型、Apache Jena/RDF/OWL 为语义实现，不复制 Foundry 的内部实现，也不将数据库 Schema 等同于业务本体。
+
+### 18.2 三条输入通道，统一进入语义候选池
+
+| 通道 | 输入 | 主要处理 | 主要产物 |
+|---|---|---|---|
+| Domain Knowledge | 业务目标、专家访谈、术语表、制度/流程文档 | 范围识别、术语提取、概念定义、分类与规则候选 | Domain Concept Candidates |
+| Data Pipeline | DB、CSV/Excel、JSON/XML、REST API、数据流 | Connect → Raw → Transform → Curated → Profile | Curated Dataset + Data Quality Report |
+| Existing Knowledge | 已有 UOM、OWL/RDF、词典、外部标准本体 | 导入、规范化、版本识别、实体对齐 | Reuse/Alignment Candidates |
+
+三条通道不是三套独立建模系统。它们都输出带来源、定位、版本和证据的 Candidate，再由 Alignment & Reconciliation 合并到同一个候选语义池。
+
+Top-down First 仍是产品原则：Domain Knowledge 定义“业务上是什么”；Data Pipeline 提供“系统里有哪些数据和可验证结构”；Existing Knowledge 提供“哪些概念可以复用”。数据丰富度不能取代领域语义判断。
+
+### 18.3 Pipeline Mapping：从原始数据到本体候选
+
+```text
+Source Connector
+  ├─ Database / CSV / Excel
+  ├─ JSON / XML / REST API
+  └─ Documents / Existing RDF
+        ↓
+Raw Zone（原始快照、来源、哈希、权限）
+        ↓
+Transform DAG
+  ├─ Parse / Flatten / Normalize
+  ├─ Type Inference / Data Cleansing
+  ├─ Deduplicate / Key Profiling
+  └─ Document-to-Text / Structured Extraction
+        ↓
+Curated Dataset
+  ├─ Schema & Column Profile
+  ├─ Completeness / Uniqueness / Validity
+  ├─ Data Quality Issues
+  └─ Human Data Review / Approval
+        ↓
+Ontology Mapping Workbench
+  ├─ Dataset → Candidate Class
+  ├─ Column → Candidate Property
+  ├─ PK → Candidate Identity Strategy
+  ├─ FK / Alternate Key → Candidate Relationship
+  ├─ Code Table / Enum → Candidate Controlled Vocabulary
+  └─ State / Constraint / Relation Pattern → Logic & Rule Candidate
+        ↓
+UOM Candidate Graph + Evidence + Confidence
+        ↓
+Ontology Quality Audit → Human Semantic Review
+        ↓
+UOM Draft ChangeSet（仍需现有发布审核）
+```
+
+关键原则：
+
+1. Raw 数据只读保存原始快照；转换结果必须记录 Transform DAG 版本和输入哈希。
+2. Curated Dataset 是数据准入边界，未通过质量门禁的数据可以用于探索，但不得被标记为可信映射证据。
+3. 用户可选择“只从领域知识建模”“只做数据映射探索”或“融合两者”，但融合时必须显式显示两类证据及其冲突。
+4. 映射关系必须记录源 Dataset/Column、目标 UOM URI、映射类型、算法/模型版本、证据和审核状态。
+5. Schema Drift 或数据分布变化产生增量 Proposal，不直接改写已发布本体。
+
+### 18.4 模型层：Agent 编排 + 确定性 Mapping Services
+
+不采用一个 Prompt 一次性生成整套 Ontology，也不把所有工作拆成大量自主 Agent。采用一个可观测的 Orchestrator，调用少量职责明确的模型任务和确定性服务：
+
+| 阶段 | 模型/服务职责 | 输出 |
+|---|---|---|
+| Scope & Domain Analyst | 理解业务目标、领域边界、排除范围；整理专家待确认问题 | Domain Scope |
+| Document Extractor | 从文本抽取术语、定义、概念、属性、规则及证据位置 | Domain Candidates |
+| Schema Profiler | 确定性采集表/列/类型/PK/FK/样例画像 | Schema Profile |
+| Mapping Recommender | LLM 结合领域描述、Schema Profile、Curated 样例提出 Class/Property 映射 | Mapping Proposal |
+| Link Discovery | 规则引擎先做 FK、主键、备用键、值重叠和规范化匹配；LLM 仅处理语义候选 | Link Proposal |
+| Ontology Reconciler | 对齐术语、同义词、已有 UOM 和多源冲突，提出合并/新建/保留多个概念 | Reconciliation Proposal |
+| Hierarchy & Axiom Analyst | 分阶段提出 subclass、domain/range、约束和公理候选 | Axiom Proposal |
+| Quality Audit Agent | 通过工具调用结构校验、覆盖率、孤立节点、引用完整性和证据检查 | Findings |
+| Expert Review Assistant | 把低确定性/高影响问题改写为领域专家可回答的问题 | Review Questions |
+
+模型调用与确定性代码的边界：
+
+- LLM 负责语义理解、候选建议、解释和问题生成。
+- 规则服务负责 Schema 采集、类型推断、键匹配、值域比较、重复检测和图完整性。
+- Jena/UOM/SHACL 负责形式结构与约束验证。
+- 领域专家负责业务概念是否真实、概念边界、重要关系及规则的最终语义裁决。
+
+### 18.5 置信度：数据质量、映射可信度和语义可信度分开计算
+
+不能把 nano-ontoprompt 中模型返回的单个 confidence 字段直接当成校准概率。OStudio 定义三类互不替代的分数：
+
+1. **Data Quality Score**：描述数据集完整性、唯一性、类型有效性、重复和异常情况。它回答“数据能不能用于映射”。
+2. **Mapping Confidence**：描述某个源字段/数据集映射到某个候选 UOM 元素的证据强度。它回答“这个映射是否有充分依据”。
+3. **Semantic Confidence**：描述概念定义、关系含义、方向、层次或规则是否符合领域语义。它回答“这个业务解释是否正确”。
+
+Mapping/Semantic Confidence 不应只由 LLM 自报，采用可解释的证据特征：
+
+- 来源权威性与来源版本；
+- 显式 Schema 约束（PK/FK、类型、唯一性）；
+- 多源独立证据一致性；
+- 值重叠、规范化匹配与覆盖率；
+- 文档证据定位是否精确；
+- 与已有 UOM 定义、同义词、关系及约束是否一致；
+- LLM 结构化判断及理由；
+- 专家历史确认/驳回反馈。
+
+初期采用规则化加权评分和风险标签，积累人工标注集后再做概率校准。任何分数都必须同时展示依据、缺失证据和冲突项；分数不是自动发布授权。
+
+建议决策策略：
+
+| 情况 | 处理 |
+|---|---|
+| 高数据质量 + 显式 PK/FK + 多源一致 + 语义无冲突 | 可批量接受为低风险 Mapping Proposal，仍不直接发布 |
+| 结构证据充分但业务含义不确定 | 保留 Mapping 候选，要求专家确认语义 |
+| LLM 语义推断为主、缺少独立证据 | NEEDS_REVIEW，不自动应用 |
+| 高影响关系、继承、公理、基数、约束、业务规则 | 强制专家审核 |
+| 多源冲突或多个候选父类 | CONFLICT / NEEDS_REVIEW，禁止静默择一 |
+| 低质量数据或证据缺失 | 阻止自动映射或标记为低可信探索结果 |
+
+### 18.6 自动评审：工具化审查，而不是另一个 LLM 自我打分
+
+Quality Audit Agent 使用明确工具，不直接凭 Prompt 判断整个本体：
+
+- Dataset Quality：数据完整性、唯一性、类型一致性、异常分布。
+- Mapping Coverage：源列覆盖率、未映射列、重复映射、主键策略完整性。
+- Link Integrity：关系端点存在性、FK 引用完整性、方向和基数冲突。
+- Graph Quality：孤立对象、断裂链接、异常连通分量、低覆盖对象类型。
+- Semantic Consistency：术语重复、定义冲突、Domain/Range 不兼容、层次环。
+- Evidence Audit：候选是否有来源、定位是否可回查、引用权限是否仍有效。
+- UOM/Jena Validation：UOM Schema 校验、URI 唯一性、单继承限制、SHACL/Reasoner 检查。
+
+Agent 输出 Finding（问题、严重级别、证据、影响范围、建议修复和是否可自动修复）。自动修复只能生成独立 ChangeSet，不能直接覆盖 Draft 或发布版本。
+
+### 18.7 专家参与方式：从手工画模型转为语义裁决
+
+借鉴 EDF 的领域专家知识工程，但不要求专家操作本体编辑器完成全部建模：
+
+- 专家先确认业务范围、关键术语、概念边界和典型业务场景。
+- AI 从访谈和文档生成概念候选、定义、分类及待澄清问题。
+- 系统优先把精力花在冲突、低置信度、高影响的语义点上。
+- 专家可以接受、拒绝、合并、拆分、改定义或补充反例；每次决策保留理由。
+- 审核反馈进入领域词典和评估集，不直接在线训练/微调模型。
+- 只有经专家确认的定义、关系和规则，才能成为高权威语义证据。
+
+### 18.8 模型服务与模型选择
+
+沿用统一 LLM Provider Port，不绑定单一厂商；模型按任务用途配置，而不是在每个 Agent 内硬编码模型：
+
+- Extraction：结构化信息抽取，要求 JSON Schema/严格结构化输出。
+- Mapping：结合领域上下文、Schema Profile 和少量脱敏样例，生成映射建议。
+- Reasoning：层次、关系语义和冲突分析，优先高能力模型，必须给出证据引用。
+- Audit：工具调用与问题归纳；能由确定性工具回答的内容不调用 LLM。
+- Embedding：术语召回、候选对齐和证据检索；不用于单独决定语义等价。
+
+模型路由按任务配置 Provider、Model ID、temperature、token budget、timeout、retry、并发和成本上限；记录模型快照、Prompt 版本、输入哈希和输出版本。模型不可用时，结构化数据管道和确定性 Mapping 应继续工作；需要语义判断的步骤应明确降级为待审核，而不是伪造模型结果。
+
+### 18.9 UOM 适配边界
+
+nano-ontoprompt 的 Object/Link/Logic/Action 不能直接等同于 UOM 元素：
+
+- Entity/Object Type → UOM Class 候选。
+- Field → UOM DatatypeProperty 候选；仅当字段表达对象间语义关系时才成为 ObjectProperty 候选。
+- Link Type → UOM ObjectProperty 候选，必须确认业务关系含义、方向、Domain/Range。
+- Logic Rule → 先进入独立 Rule Candidate；只有符合当前 UOM Constraint V1 的属性约束才能映射为 Constraint，其余保留为待设计的规则资产。
+- Action → 当前不强行塞入 OWL Class/Property；作为未来 Ontology Operational Layer 的独立扩展，与语义本体解耦。
+
+数据库 Table 不自动等于 Class，Column 不自动等于 Property，Foreign Key 不自动等于业务 ObjectProperty。映射必须有证据、语义解释和审核状态。
+
+### 18.10 实施优先级调整
+
+| 阶段 | 范围 | 验收重点 |
+|---|---|---|
+| P0 | 统一 Candidate/Evidence/Mapping 数据契约；接入模型 Provider 配置 | 所有候选可追溯、结构化输出可校验 |
+| P1 | CSV/Excel/DB Schema 接入、Raw/Curated、Profile 与质量门禁 | 可重复运行，原始数据不丢失，质量报告可解释 |
+| P2 | Dataset→Class、Column→Property、PK/FK/值重叠→Link Mapping | 映射建议可审核，误映射可撤回 |
+| P3 | 文档/专家知识提取、术语对齐、跨来源冲突消解 | 数据证据与专家语义能融合而不互相覆盖 |
+| P4 | 自动质量审查、Schema Drift、增量 Proposal | 只产生 ChangeSet，不自动改写正式版本 |
+| P5 | Logic/Action 候选发现与 Runtime 扩展 | 与 UOM/OWL 核心语义保持边界 |
+
+P1/P2 不取代 Top-down 主线，而是先提供可验证的数据 Mapping 能力；P3 将 EDF 式领域知识工程并入同一候选池。第一版不实现复杂自主 Agent 群、全量实时流平台或自动发布。
+
+### 18.11 本次修订影响
+
+本次 V2.1 是方案文档更新，不表示 OStudio 已实现 Pipeline、LLM Mapping、置信度校准或 Quality Audit。现有 UOM、Jena、PostgreSQL/TDB2、Draft/Review/Publish 和 Semantic Query Runtime 边界继续有效；后续开发需按阶段拆分独立 PR。
